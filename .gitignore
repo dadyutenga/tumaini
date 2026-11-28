@@ -2,6 +2,10 @@
 .env.*
 !.env.example
 backend/data/
+# Compiled Go binaries
+backend/bin/
+backend/migrate
+backend/openapi
 *.exe
 *.test
 coverage.out

@@ -1,14 +1,10 @@
-.PHONY: run migrate migrate-down test test-race cover openapi openapi-check build vet
+.PHONY: run migrate test test-race cover openapi openapi-check build vet
 
 run:
 	go run ./cmd/api
 
 migrate:
 	go run ./cmd/migrate up
-
-# Reverts one migration.
-migrate-down:
-	go run ./cmd/migrate down
 
 test:
 	go test ./...

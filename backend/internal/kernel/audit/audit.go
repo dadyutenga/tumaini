@@ -56,13 +56,6 @@ func (s *Service) Record(ctx context.Context, tx pgx.Tx, p *auth.Principal, acti
 	return err
 }
 
-func nullJSON(b []byte) any {
-	if len(b) == 0 {
-		return nil
-	}
-	return b
-}
-
 func redact(v any) any {
 	raw, err := json.Marshal(v)
 	if err != nil {

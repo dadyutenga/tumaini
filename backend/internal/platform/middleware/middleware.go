@@ -319,15 +319,6 @@ func businessScope(header string, p *auth.Principal) error {
 	return httpx.BadRequest("invalid_business", "X-Business-Unit must be A, B or all")
 }
 
-func hasAllScope(p *auth.Principal) bool {
-	for _, g := range p.Perms {
-		if g.Scope == "all" {
-			return true
-		}
-	}
-	return false
-}
-
 func RequireAny(keys ...string) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		p := Principal(c)
@@ -352,11 +343,6 @@ func Require(key string) fiber.Handler {
 		c.Locals(scopeKey, g)
 		return c.Next()
 	}
-}
-
-func GrantFrom(c fiber.Ctx) auth.Grant {
-	g, _ := c.Locals(scopeKey).(auth.Grant)
-	return g
 }
 
 // RequireRecentAuth ensures the caller verified their primary credentials within window.

@@ -10,15 +10,6 @@ import (
 
 // Findings of the requirements audit, each with a test that fails without its fix.
 
-func pendingApproval(t *testing.T, c *client, kind string) string {
-	t.Helper()
-	res := c.call(t, http.MethodGet, "/api/v1/approvals?status=pending&kind="+kind, nil, "")
-	require.Equal(t, 200, res.code, res.raw)
-	rows := asList(res.body["data"])
-	require.NotEmpty(t, rows, "a pending %s request", kind)
-	return str(rows[0]["id"])
-}
-
 // FR-PAY-11: the inbox must not be a way round the permission a record's own screen needs.
 func TestApprovingThroughTheInboxNeedsTheKindsOwnPermission(t *testing.T) {
 	e := newEnv(t, defaultNow)

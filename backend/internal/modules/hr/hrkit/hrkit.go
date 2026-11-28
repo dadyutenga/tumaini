@@ -13,8 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
-	"bms/internal/kernel/payments"
-	"bms/internal/platform/auth"
 	"bms/internal/platform/httpx"
 	"bms/internal/platform/middleware"
 )
@@ -53,8 +51,6 @@ type Calendar struct{}
 func LoadCalendar(_ context.Context, _ pgx.Tx, _ *uuid.UUID, _ uuid.UUID) (*Calendar, error) {
 	return &Calendar{}, nil
 }
-
-func (c *Calendar) Holiday(_ time.Time) (string, bool) { return "", false }
 
 func (c *Calendar) Schedule(day time.Time) (Sched, bool) {
 	if day.Weekday() == time.Sunday {
@@ -96,20 +92,6 @@ func OptionalIdempotent() fiber.Handler {
 	}
 }
 
-// MethodFor returns the payment method that matches an active financial account.
-func MethodFor(ctx context.Context, tx pgx.Tx, _ *auth.Principal, _ string, accountID uuid.UUID) (string, error) {
-	acc, err := payments.ActiveFin(ctx, tx, accountID)
-	if err != nil {
-		return "", err
-	}
-	return payments.MethodForKind(acc.Kind), nil
-}
-
-// ResolveApproval is a no-op on the approved schema where leave and overtime live on their own tables.
-func ResolveApproval(_ context.Context, _ pgx.Tx, _ *auth.Principal, _ string, _ uuid.UUID, _ string) error {
-	return nil
-}
-
 func LocalToday(now time.Time, tz string) time.Time {
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
@@ -125,13 +107,6 @@ func Location(tz string) *time.Location {
 		return time.UTC
 	}
 	return loc
-}
-
-func NullStr(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
 }
 
 func Maps(rows pgx.Rows) ([]map[string]any, error) {

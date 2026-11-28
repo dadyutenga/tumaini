@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"strings"
 	"time"
@@ -211,5 +210,3 @@ func PgCode(err error) string {
 	}
 	return ""
 }
-
-func Fmt(err error) string { return fmt.Sprint(err) }

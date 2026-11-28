@@ -210,11 +210,6 @@ func require404(ctx context.Context, tx pgx.Tx, table, what string, id uuid.UUID
 func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
 func isDup(err error) bool    { return db.IsUnique(err) }
 
-func validDate(s string) bool {
-	_, err := time.Parse("2006-01-02", s)
-	return err == nil
-}
-
 func dateOrNil(s string) any {
 	s = strings.TrimSpace(s)
 	if s == "" {

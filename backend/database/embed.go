@@ -1,4 +1,4 @@
-// Package database embeds the approved BMS schema migrations and the frozen legacy ones.
+// Package database embeds the BMS schema migrations.
 package database
 
 import "embed"
@@ -7,9 +7,3 @@ import "embed"
 //
 //go:embed migrations/*.sql
 var Migrations embed.FS
-
-// Legacy holds the pre-replacement schema (golang-migrate files). It is kept for auditability and
-// so the legacy-data migration tool can rebuild a disposable copy of the old database.
-//
-//go:embed legacy/*.sql
-var Legacy embed.FS
