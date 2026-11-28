@@ -30,7 +30,7 @@ database holds more than one business.
 | Migrations | golang-migrate, up/down | `backend/database/migrations`, forward-only, atomic per file, checksummed (`cmd/migrate up|status|verify`) |
 | Roles | `bms_owner` (bypass RLS), `bms_app` | `bms_owner` (no bypass), `bms_api` (API), `bms_jobs` (workers), `bms_readonly`, `bms_migrator` |
 
-The legacy migrations are frozen in `backend/database/legacy/` for auditability. The legacy development database was dropped on the owner's instruction; it held demo data only and no production data existed.
+The legacy migrations were kept in `backend/database/legacy/` until 2026-11-28; they remain in git history. The legacy development database was dropped on the owner's instruction; it held demo data only and no production data existed.
 
 ## Decisions and deviations (each documented, none silent)
 

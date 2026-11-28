@@ -1,59 +1,41 @@
-# BMS frontend
+# Frontend
 
-Vite, React 19, TypeScript, Tailwind 4, TanStack Query, React Router, and shadcn/Radix components. It talks to the Go API in `../backend`. The layout and UI kit come from the template this project started from; the pages, auth, and API client are written for the BMS API.
+Vite, React 19, TypeScript, Tailwind 4, TanStack Query, React Router and Radix-based components. It talks to the API in `../backend`.
 
 ## Run
 
+Start the API first (see [../backend/README.md](../backend/README.md)), then:
+
 ```bash
-# 1. API on http://127.0.0.1:8080 (see the root README)
-# 2. Frontend
-cd frontend
 npm install
 npm run dev        # http://localhost:5173
 ```
 
-Open `http://localhost:5173` (not `127.0.0.1`) and choose **Register** to create a business and its owner.
+A new installation is set up once at <http://localhost:5173/setup>.
 
-In development Vite proxies `/api` to the API, so the browser sees a single origin. The refresh cookie is `SameSite=Strict` and needs that. Set `API_PROXY_TARGET` in your shell or `frontend/.env.local` to proxy somewhere else (for example, `API_PROXY_TARGET=http://127.0.0.1:8081` when port 8080 is occupied). Set `VITE_API_BASE_URL` only if you serve the API from a different origin; then the API's `CORS_ORIGINS` must include the frontend and the cookie rules need a shared site.
+In development Vite proxies `/api` to `http://127.0.0.1:8080`, so the browser sees a single origin, which the refresh cookie needs. Set `API_PROXY_TARGET` to proxy elsewhere, or `VITE_API_BASE_URL` to call an API on another origin (see `.env.example`).
 
-Scripts: `npm run lint`, `npm test`, `npm run build`.
+## Checks
 
-## How it works
+```bash
+npm run lint
+npm run i18n:check   # every visible string comes from the English and Swahili dictionaries
+npm run build        # type check and production build
+npm test
+```
 
-| Piece | File | Notes |
-| --- | --- | --- |
-| API client | `src/lib/api.ts` | Bearer token in memory, rotating refresh cookie, single-flight refresh on 401, `X-Branch-Id`, `Idempotency-Key`, `{data, meta}` and `{error}` envelopes |
-| Session | `src/features/auth/auth.tsx` | Restores the session from the refresh cookie, loads `/me`, exposes `can(permission)` and the active branch |
-| Query hooks | `src/hooks/useApi.ts` | `useGet`, `useGetPage`, `useWrite` with toasts, approval (202) handling and idempotency keys |
-| Navigation | `src/app/routes.tsx` | Each route lists the permissions that show it. The sidebar and route guard both use them |
-| UI kit | `src/components/shared/kit.tsx` | `PageHeader`, `DataGrid`, `FormDialog`, `Field`, `Pager`, `StatusBadge` |
+## Layout
 
-Money and quantities stay strings end to end. `toNumber` and `formatMoney` are for display only.
-
-## Pages
-
-| Page | API |
+| Path | Holds |
 | --- | --- |
-| Overview | sales, profit and loss, low stock, approvals, customers |
-| Point of sale | tills, products, `/sales/preview`, `/sales` |
-| Sales and sale detail | sales, returns |
-| Products | products, categories, units |
-| Stock | levels, low stock, stock in and out |
-| Customers and detail | customers, statement, payments, credit limit |
-| Money | money accounts, transfers, transactions |
-| Expenses | categories, submit, pay |
-| Approvals | list, approve, reject |
-| Team and roles | users, roles |
-| Activity log | audit log |
-| Settings | business, branches, tax rates |
-| My account | profile, password |
+| `src/pages` | one file per screen |
+| `src/features` | auth, business units, translations, search, services |
+| `src/app` | providers, router and the route list with each route's permissions |
+| `src/components/ui` | basic UI components |
+| `src/components/shared`, `layout` | app-specific building blocks and the page shell |
+| `src/lib/api.ts` | API client: tokens, refresh, branch and business headers, idempotency keys |
+| `src/hooks/useApi.ts` | query and write hooks |
 
-## Not built yet
+Money and quantities stay strings; the formatting helpers are for display only.
 
-The full screen inventory in `docs/spec/Frontend design.md` is not implemented. Suppliers, purchase orders, employees, attendance, payroll, and the reports index have no pages. Several backend write actions exist for those modules, but list/detail APIs are still missing; attendance does expose an employee day list. Expenses has no list endpoint, so that page only shows expenses submitted in the current session.
-
-See [the implementation gap audit](../docs/IMPLEMENTATION_STATUS.md) for current coverage, missing workflows, and the recommended completion order.
-
-The language switcher and its dictionary come from the template and are not wired into the new pages, which are in English.
-
-`docs/` holds the original template notes and is kept for reference.
+Translations live in `src/features/i18n/locales`; the Swahili terms are in [../docs/swahili-glossary.md](../docs/swahili-glossary.md).
