@@ -24,16 +24,7 @@ export default tseslint.config(
         "warn",
         {
           allowConstantExport: true,
-          allowExportNames: [
-            "buttonVariants",
-            "badgeVariants",
-            "toggleVariants",
-            "navigationMenuTriggerStyle",
-            "useFormField",
-            "useSidebar",
-            "useAuth",
-            "useI18n",
-          ],
+          allowExportNames: ["buttonVariants", "badgeVariants", "useAuth", "useI18n"],
         },
       ],
       "@typescript-eslint/no-unused-vars": "off",
