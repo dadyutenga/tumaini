@@ -217,7 +217,7 @@ func (s *Service) DeadStock(ctx context.Context, p *auth.Principal, f Filter) (e
 		var err error
 		list, err = rows(ctx, tx, `
 			SELECT * FROM (
-				SELECT pr.name::text AS product, pr.sku, b.name::text AS branch,
+				SELECT pr.id AS product_id, pr.name::text AS product, pr.sku, b.name::text AS branch,
 				       sl.quantity_on_hand AS qty_on_hand, ROUND(sl.quantity_on_hand * pr.average_cost, 2) AS value,
 				       ls.last_sold, (`+r+`::date - COALESCE(ls.last_sold, pr.created_at::date)) AS days_idle
 				FROM app.stock_balances sl
@@ -261,7 +261,7 @@ func (s *Service) Losses(ctx context.Context, p *auth.Principal, f Filter) (expo
 		var err error
 		list, err = rows(ctx, tx, `
 			SELECT m.business_date AS date, COALESCE(sa.reason::text, 'adjustment') AS reason,
-			       pr.name::text AS product, pr.sku, b.name::text AS branch,
+			       pr.id AS product_id, pr.name::text AS product, pr.sku, b.name::text AS branch,
 			       -m.quantity_delta AS qty, ROUND(-m.quantity_delta * COALESCE(m.unit_cost, pr.average_cost), 2) AS value
 			FROM app.stock_movements m
 			JOIN app.products pr ON pr.id = m.product_id

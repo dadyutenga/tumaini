@@ -124,7 +124,7 @@ func (s *Service) PayrollLoans(ctx context.Context, p *auth.Principal, f Filter)
 		f.branch(q, "e.location_id")
 		var err error
 		list, err = rows(ctx, tx, `
-			SELECT l.id::text AS number, e.full_name::text AS employee, e.employee_no, l.kind::text AS kind,
+			SELECT l.id::text AS number, e.id AS employee_id, e.full_name::text AS employee, e.employee_no, l.kind::text AS kind,
 			       l.status::text AS status, l.principal, l.amount_repaid AS repaid, l.balance,
 			       l.monthly_deduction, to_char(l.issued_on, 'YYYY-MM') AS start_period
 			FROM app.employee_advances l

@@ -1,14 +1,15 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, BarChart3, ChevronRight, Download, Printer } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BarChart3, ChevronRight, Download, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { BarChartView, LineChartView } from "@/components/shared/Charts";
+import { BarChartView, IncomeExpenseChart, LineChartView } from "@/components/shared/Charts";
 import { ChartCard, StatCard } from "@/components/shared/Display";
 import { DataGrid, Field, NativeSelect, PageHeader, SegmentedChips } from "@/components/shared/kit";
 import { useAuth } from "@/features/auth/auth";
+import { useBusiness } from "@/features/business/useBusiness";
 import { errorMessage, useGet } from "@/hooks/useApi";
 import { download } from "@/lib/api";
 import { formatMoney, toNumber } from "@/lib/formatters";
@@ -285,6 +286,45 @@ const moneyKey =
   /(sales|amount|total|cost|profit|balance|value|price|tax|discount|returns|net|gross|due|paid|expense|current|overdue|d\d+_\d+|over_\d+)/i;
 const countKey = /(count|invoices|qty|quantity|days|level|units)/i;
 
+interface Brief {
+  profit?: { net_profit: string; change_pct?: string | null };
+  cash?: { total: string };
+  stock?: { low_stock_count: number | string; value?: string };
+  outstanding?: {
+    customers_owe?: string;
+    clients_owe?: string;
+    we_owe_suppliers?: string;
+    we_owe_contractors?: string;
+    salaries_due?: string;
+  };
+  income_vs_expenses?: { date: string; income: string; expenses: string }[];
+  projects_by_stage?: { stage: string; count: number; late: number }[];
+  overdue_tasks?: { id: string; title: string }[];
+  renewals_due?: { id: string; item: string; client_name: string; days_left: number }[];
+  pending_approvals?: { count: number };
+}
+
+function recordPath(report: string, row: Record<string, unknown>) {
+  if (row.__total) return null;
+  const id = typeof row.id === "string" ? row.id : null;
+  const product = typeof row.product_id === "string" ? row.product_id : null;
+  const employee = typeof row.employee_id === "string" ? row.employee_id : null;
+  if (report === "/reports/projects" && id) return `/projects/${id}`;
+  if (report === "/reports/customer-debt" && id) return `/customers/${id}`;
+  if (report === "/reports/staff-performance" && id) return `/employees/${id}`;
+  if (report === "/reports/payroll/loans" && employee) return `/employees/${employee}`;
+  if (
+    (report === "/reports/inventory/on-hand" ||
+      report === "/reports/inventory/low-stock" ||
+      report === "/reports/inventory/dead-stock" ||
+      report === "/reports/inventory/losses") &&
+    product
+  ) {
+    return `/products/${product}`;
+  }
+  return null;
+}
+
 function cell(key: string, value: unknown) {
   if (value === null || value === undefined || value === "") return "-";
   const text = String(value);
@@ -295,9 +335,195 @@ function cell(key: string, value: unknown) {
   return text;
 }
 
+function Briefing({
+  onOpen,
+  canBrief,
+}: {
+  onOpen: (path: string) => void;
+  canBrief: boolean;
+}) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const { selected } = useBusiness();
+  const business = selected === "A" ? "shop" : selected === "B" ? "services" : "all";
+  const dash = useGet<Brief>("/dashboard", { period: "month", business }, { enabled: canBrief });
+  const d = dash.data;
+
+  const owed =
+    toNumber(d?.outstanding?.customers_owe) + toNumber(d?.outstanding?.clients_owe);
+  const owe =
+    toNumber(d?.outstanding?.we_owe_suppliers) +
+    toNumber(d?.outstanding?.we_owe_contractors) +
+    toNumber(d?.outstanding?.salaries_due);
+  const profit = d?.profit?.net_profit;
+  const profitChange = d?.profit?.change_pct;
+
+  const actions: { key: string; text: string; go: () => void }[] = [];
+  const approvals = d?.pending_approvals?.count ?? 0;
+  if (approvals > 0) {
+    actions.push({
+      key: "approvals",
+      text: fmt(t.reports.approvalsWaiting, { count: approvals }),
+      go: () => navigate("/approvals"),
+    });
+  }
+  const lateTasks = d?.overdue_tasks?.length ?? 0;
+  if (lateTasks > 0) {
+    actions.push({
+      key: "tasks",
+      text: fmt(t.reports.overdueTasks, { count: lateTasks }),
+      go: () => navigate("/service-tasks"),
+    });
+  }
+  const renewals = d?.renewals_due?.length ?? 0;
+  if (renewals > 0) {
+    actions.push({
+      key: "renewals",
+      text: fmt(t.reports.renewalsDue, { count: renewals }),
+      go: () => navigate("/renewals"),
+    });
+  }
+  const low = toNumber(d?.stock?.low_stock_count);
+  if (low > 0) {
+    actions.push({
+      key: "stock",
+      text: fmt(t.reports.lowStockNow, { count: low }),
+      go: () => onOpen("/reports/inventory/low-stock"),
+    });
+  }
+  if (owed > 0) {
+    actions.push({
+      key: "customers",
+      text: fmt(t.reports.customersOwe, { amount: formatMoney(owed) }),
+      go: () => onOpen("/reports/customer-debt"),
+    });
+  }
+  const supplierDue = toNumber(d?.outstanding?.we_owe_suppliers);
+  if (supplierDue > 0) {
+    actions.push({
+      key: "suppliers",
+      text: fmt(t.reports.suppliersOwe, { amount: formatMoney(supplierDue) }),
+      go: () => onOpen("/reports/supplier-debt"),
+    });
+  }
+  const salaries = toNumber(d?.outstanding?.salaries_due);
+  if (salaries > 0) {
+    actions.push({
+      key: "pay",
+      text: fmt(t.reports.salariesDue, { amount: formatMoney(salaries) }),
+      go: () => onOpen("/reports/payroll/summary"),
+    });
+  }
+
+  const chart = (d?.income_vs_expenses ?? []).map((pt) => ({
+    date: pt.date,
+    name: pt.date.slice(5),
+    income: toNumber(pt.income),
+    expenses: toNumber(pt.expenses),
+  }));
+  const stages = d?.projects_by_stage ?? [];
+  const maxStage = Math.max(1, ...stages.map((s) => Number(s.count) || 0));
+
+  if (!canBrief) return null;
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="od-card-title text-[var(--od-ink)]">{t.reports.briefing}</h2>
+        <p className="od-caption mt-1">{t.reports.briefingLead}</p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label={t.common.netProfit}
+          value={profit ? formatMoney(profit) : "—"}
+          trend={
+            profitChange
+              ? `${toNumber(profitChange) > 0 ? "+" : ""}${toNumber(profitChange).toFixed(1)}%`
+              : undefined
+          }
+          tone={profit && toNumber(profit) < 0 ? "bad" : "good"}
+        />
+        <StatCard label={t.reports.cashNow} value={formatMoney(d?.cash?.total ?? "0")} />
+        <StatCard
+          label={t.reports.owedToYou}
+          value={formatMoney(owed)}
+          tone={owed > 0 ? "bad" : "neutral"}
+        />
+        <StatCard
+          label={t.reports.youOwe}
+          value={formatMoney(owe)}
+          tone={owe > 0 ? "bad" : "neutral"}
+        />
+      </div>
+      {d?.stock?.value !== undefined && (
+        <p className="text-[13px] text-[var(--od-ink-secondary)]">
+          {t.reports.stockTiedUp}: <span className="od-tabular">{formatMoney(d.stock.value)}</span>
+          {low > 0 ? ` · ${fmt(t.reports.lowStockNow, { count: low })}` : ""}
+        </p>
+      )}
+      <div className="grid gap-4 lg:grid-cols-5">
+        <section className="od-card p-4 lg:col-span-2">
+          <h3 className="od-card-title text-[var(--od-ink)]">{t.reports.needsAttention}</h3>
+          {actions.length === 0 ? (
+            <p className="mt-3 text-[13px] text-[var(--od-ink-muted)]">{t.reports.nothingWaiting}</p>
+          ) : (
+            <ul className="mt-3 space-y-1">
+              {actions.map((a) => (
+                <li key={a.key}>
+                  <button
+                    type="button"
+                    onClick={a.go}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-[13px] text-[var(--od-ink)] transition hover:bg-[var(--od-surface-subtle)]"
+                  >
+                    <span>{a.text}</span>
+                    <ArrowUpRight size={14} className="shrink-0 text-[var(--od-ink-muted)]" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="od-card p-4 lg:col-span-3">
+          <h3 className="od-card-title mb-2 text-[var(--od-ink)]">{t.reports.followTheMoney}</h3>
+          {chart.length > 0 ? (
+            <IncomeExpenseChart data={chart} />
+          ) : (
+            <p className="text-[13px] text-[var(--od-ink-muted)]">{t.reports.noAmountsToChartFor}</p>
+          )}
+        </section>
+      </div>
+      {stages.length > 0 && (
+        <section className="od-card p-4">
+          <h3 className="od-card-title text-[var(--od-ink)]">{t.reports.stageOfWork}</h3>
+          <ul className="mt-3 space-y-2">
+            {stages.map((s) => (
+              <li key={s.stage}>
+                <div className="mb-1 flex items-center justify-between text-[13px]">
+                  <span className="text-[var(--od-ink)]">{s.stage}</span>
+                  <span className="od-tabular text-[var(--od-ink-muted)]">
+                    {s.count}
+                    {Number(s.late) > 0 ? ` · ${fmt(t.reports.lateStages, { count: s.late })}` : ""}
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--od-surface-subtle)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--od-accent)]"
+                    style={{ width: `${Math.max(8, (Number(s.count) / maxStage) * 100)}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
 export default function Reports() {
   const { t, locale } = useI18n();
   const { can, canAny } = useAuth();
+  const canBrief = canAny("dashboard.business.view", "dashboard.operations.view");
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const available = useMemo(
@@ -451,43 +677,70 @@ export default function Reports() {
   if (!current) {
     return (
       <div className="space-y-6">
-        <PageHeader title={t.common.reports} description={t.reports.chooseAReportCategoryTo} />
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {groups.map((g) => {
-            const items = available.filter((r) => r.group === g);
-            return (
-              <section key={g} className="od-card p-5">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <h2 className="od-card-title flex items-center gap-2 text-[var(--od-ink)]">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--od-border)] bg-[var(--od-surface-subtle)] text-[var(--od-ink-secondary)]">
-                      <BarChart3 size={14} />
-                    </span>
-                    {g}
-                  </h2>
-                  <Badge variant="secondary" className="od-tabular text-[11px]">
-                    {items.length}
-                  </Badge>
-                </div>
-                <ul className="space-y-0.5">
-                  {items.map((r) => (
-                    <li key={r.path}>
-                      <button
-                        type="button"
-                        onClick={() => openReport(r.path)}
-                        className="group flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-[var(--od-ink-secondary)] transition hover:bg-[var(--od-surface-subtle)] hover:text-[var(--od-ink)]"
-                      >
-                        <span>{r.label}</span>
-                        <ChevronRight
-                          size={14}
-                          className="text-[var(--od-ink-muted)] opacity-0 transition group-hover:opacity-100"
-                        />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
+        <PageHeader title={t.common.reports} description={t.reports.briefingLead} />
+        <Briefing onOpen={openReport} canBrief={canBrief} />
+        <div>
+          <h2 className="od-card-title mb-3 text-[var(--od-ink)]">{t.reports.reportsLibrary}</h2>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {groups.map((g) => {
+              const items = available.filter((r) => r.group === g);
+              const purpose =
+                g === t.common.sales
+                  ? t.reports.purposeSales
+                  : g === t.reports.groupProfitLoss
+                    ? t.reports.purposeProfit
+                    : g === t.reports.cashFlowFinance
+                      ? t.reports.purposeCash
+                      : g === t.common.expenses
+                        ? t.reports.purposeExpenses
+                        : g === t.common.stock
+                          ? t.reports.purposeStock
+                          : g === t.common.debts
+                            ? t.reports.purposeDebts
+                            : g === t.reports.groupProjects
+                              ? t.reports.purposeProjects
+                              : g === t.reports.groupStaff
+                                ? t.reports.purposeStaff
+                                : "";
+              return (
+                <section key={g} className="od-card p-5">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <h3 className="od-card-title flex items-center gap-2 text-[var(--od-ink)]">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--od-border)] bg-[var(--od-surface-subtle)] text-[var(--od-ink-secondary)]">
+                        <BarChart3 size={14} />
+                      </span>
+                      {g}
+                    </h3>
+                    <Badge variant="secondary" className="od-tabular text-[11px]">
+                      {items.length}
+                    </Badge>
+                  </div>
+                  {purpose && (
+                    <p className="mb-3 pl-9 text-[12px] leading-snug text-[var(--od-ink-muted)]">
+                      {purpose}
+                    </p>
+                  )}
+                  <ul className="space-y-0.5">
+                    {items.map((r) => (
+                      <li key={r.path}>
+                        <button
+                          type="button"
+                          onClick={() => openReport(r.path)}
+                          className="group flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-[var(--od-ink-secondary)] transition hover:bg-[var(--od-surface-subtle)] hover:text-[var(--od-ink)]"
+                        >
+                          <span>{r.label}</span>
+                          <ChevronRight
+                            size={14}
+                            className="text-[var(--od-ink-muted)] opacity-0 transition group-hover:opacity-100"
+                          />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
         </div>
       </div>
     );
@@ -654,13 +907,10 @@ export default function Reports() {
         }
         loading={report.isLoading}
         rowKey={(r) => String(r.id ?? r.product_id ?? JSON.stringify(r))}
-        onRowClick={
-          current.path === "/reports/projects"
-            ? (r) => {
-                if (!r.__total && typeof r.id === "string") navigate(`/projects/${r.id}`);
-              }
-            : undefined
-        }
+        onRowClick={(r) => {
+          const to = recordPath(current.path, r);
+          if (to) navigate(to);
+        }}
         empty={t.reports.noDataForThisReport}
         columns={columns.map((c, i) => ({
           header: c.label,
