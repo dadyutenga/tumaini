@@ -1,4 +1,4 @@
-import { APP_NAME, APP_TITLE } from "@/lib/constants";
+import { APP_NAME } from "@/lib/constants";
 import { useMemo, useState } from "react";
 import { Link, NavLink, Outlet, matchPath, useLocation } from "react-router-dom";
 import { ChevronDown, ChevronRight, Menu, PanelLeft, PanelLeftClose } from "lucide-react";
@@ -122,7 +122,7 @@ export default function DashboardLayout() {
   const { t, routeLabel } = useI18n();
   const business = useGet<{ name?: string; currency: string }>("/business");
   setActiveCurrency(business.data?.currency);
-  const brand = APP_TITLE;
+  const brand = `${APP_NAME} (${t.common.businessManagementSystem})`;
 
   const currentRoute = routes.find((r) =>
     matchPath({ path: r.path, end: true }, location.pathname),
