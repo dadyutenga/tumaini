@@ -335,13 +335,7 @@ function cell(key: string, value: unknown) {
   return text;
 }
 
-function Briefing({
-  onOpen,
-  canBrief,
-}: {
-  onOpen: (path: string) => void;
-  canBrief: boolean;
-}) {
+function Briefing({ onOpen, canBrief }: { onOpen: (path: string) => void; canBrief: boolean }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { selected } = useBusiness();
@@ -349,8 +343,7 @@ function Briefing({
   const dash = useGet<Brief>("/dashboard", { period: "month", business }, { enabled: canBrief });
   const d = dash.data;
 
-  const owed =
-    toNumber(d?.outstanding?.customers_owe) + toNumber(d?.outstanding?.clients_owe);
+  const owed = toNumber(d?.outstanding?.customers_owe) + toNumber(d?.outstanding?.clients_owe);
   const owe =
     toNumber(d?.outstanding?.we_owe_suppliers) +
     toNumber(d?.outstanding?.we_owe_contractors) +
@@ -465,7 +458,9 @@ function Briefing({
         <section className="od-card p-4 lg:col-span-2">
           <h3 className="od-card-title text-[var(--od-ink)]">{t.reports.needsAttention}</h3>
           {actions.length === 0 ? (
-            <p className="mt-3 text-[13px] text-[var(--od-ink-muted)]">{t.reports.nothingWaiting}</p>
+            <p className="mt-3 text-[13px] text-[var(--od-ink-muted)]">
+              {t.reports.nothingWaiting}
+            </p>
           ) : (
             <ul className="mt-3 space-y-1">
               {actions.map((a) => (
@@ -488,7 +483,9 @@ function Briefing({
           {chart.length > 0 ? (
             <IncomeExpenseChart data={chart} />
           ) : (
-            <p className="text-[13px] text-[var(--od-ink-muted)]">{t.reports.noAmountsToChartFor}</p>
+            <p className="text-[13px] text-[var(--od-ink-muted)]">
+              {t.reports.noAmountsToChartFor}
+            </p>
           )}
         </section>
       </div>
