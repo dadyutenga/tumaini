@@ -132,6 +132,8 @@ export default {
   periodDate: "Tarehe ya kipindi",
   saved: "Imehifadhiwa",
   newLeaveType: "Aina mpya ya likizo",
+  editLeaveType: "Hariri aina ya likizo",
+  leaveTypeActive: "Inatumika",
   daysAYear: "Siku kwa mwaka",
   unpaid: "Bila malipo",
   paidLeave: "Likizo yenye malipo",

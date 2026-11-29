@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Plus } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +32,8 @@ export function SimpleList<Row extends { id: string }, Draft extends object>({
   title,
   form,
   toBody,
+  toDraft,
+  editTitle,
   invalidate = [path],
   canCreate = true,
 }: {
@@ -43,37 +45,87 @@ export function SimpleList<Row extends { id: string }, Draft extends object>({
   title: string;
   form: (draft: Draft, set: (patch: Partial<Draft>) => void) => ReactNode;
   toBody?: (draft: Draft) => unknown;
+  /** When set, each row can be opened and saved with PUT. */
+  toDraft?: (row: Row) => Draft;
+  editTitle?: string;
   invalidate?: string[];
   canCreate?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(blank);
+  const close = () => {
+    setOpen(false);
+    setEditingId(null);
+    setDraft(blank);
+  };
   const create = useWrite<Draft, unknown>("POST", path, {
     invalidate,
     success: t.hr.saved,
     toBody,
-    onSuccess: () => {
-      setOpen(false);
-      setDraft(blank);
-    },
+    onSuccess: close,
   });
+  const update = useWrite<Draft & { id: string }, unknown>("PUT", (b) => `${path}/${b.id}`, {
+    invalidate,
+    success: t.hr.saved,
+    toBody: (b) => {
+      const { id: _id, ...rest } = b;
+      return toBody ? toBody(rest as Draft) : rest;
+    },
+    onSuccess: close,
+  });
+  const editable = Boolean(toDraft) && canCreate;
+  const shown: Col<Row>[] = editable
+    ? [
+        ...columns,
+        {
+          header: "",
+          cell: (row) => (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setEditingId(row.id);
+                setDraft(toDraft!(row));
+                setOpen(true);
+              }}
+            >
+              <Pencil size={14} /> {t.common.edit}
+            </Button>
+          ),
+        },
+      ]
+    : columns;
   return (
     <div className="space-y-4">
       {canCreate && (
         <FilterBar className="justify-end">
-          <Button onClick={() => setOpen(true)}>
+          <Button
+            onClick={() => {
+              setEditingId(null);
+              setDraft(blank);
+              setOpen(true);
+            }}
+          >
             <Plus size={16} /> {title}
           </Button>
         </FilterBar>
       )}
-      <DataGrid rows={rows} loading={loading} rowKey={(r) => r.id} columns={columns} />
+      <DataGrid rows={rows} loading={loading} rowKey={(r) => r.id} columns={shown} />
       <FormDialog
         open={open}
-        onOpenChange={setOpen}
-        title={title}
-        busy={create.isPending}
-        onSubmit={() => create.mutate(draft)}
+        onOpenChange={(next) => {
+          if (!next) close();
+          else setOpen(true);
+        }}
+        title={editingId ? (editTitle ?? title) : title}
+        busy={create.isPending || update.isPending}
+        onSubmit={() => {
+          if (editingId) update.mutate({ ...draft, id: editingId });
+          else create.mutate(draft);
+        }}
       >
         {form(draft, (patch) => setDraft((d) => ({ ...d, ...patch })))}
       </FormDialog>
@@ -100,7 +152,14 @@ function LeaveTypes() {
       rows={list.data}
       loading={list.isLoading}
       canCreate={can("hr.employee.manage")}
-      blank={{ name: "", days_per_year: "21", is_paid: true }}
+      editTitle={t.hr.editLeaveType}
+      blank={{ name: "", days_per_year: "21", is_paid: true, is_active: true }}
+      toDraft={(l) => ({
+        name: l.name,
+        days_per_year: String(Number(l.days_per_year)),
+        is_paid: l.is_paid,
+        is_active: l.is_active,
+      })}
       columns={[
         {
           header: t.common.name2,
@@ -145,6 +204,14 @@ function LeaveTypes() {
               onChange={(e) => set({ is_paid: e.target.checked })}
             />
             {t.hr.paidLeave}
+          </label>
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--od-border)] bg-[var(--od-surface-subtle)] px-3.5 py-2.5 text-sm text-[var(--od-ink)]">
+            <input
+              type="checkbox"
+              checked={d.is_active}
+              onChange={(e) => set({ is_active: e.target.checked })}
+            />
+            {t.hr.leaveTypeActive}
           </label>
         </>
       )}

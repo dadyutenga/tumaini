@@ -129,6 +129,8 @@ export default {
   periodDate: "Period date",
   saved: "Saved",
   newLeaveType: "New leave type",
+  editLeaveType: "Edit leave type",
+  leaveTypeActive: "Active",
   daysAYear: "Days a year",
   unpaid: "Unpaid",
   paidLeave: "Paid leave",
