@@ -441,7 +441,7 @@ export function NotificationsSettingsPanel() {
   const ruleKeys = Object.keys(rules);
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <div className="od-card p-5">
         <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -585,7 +585,7 @@ export function SettingsGroups({ groups }: { groups?: string[] }) {
     sales: { discount_limit_percent: 20 },
   };
   return (
-    <div className="grid max-w-4xl gap-4">
+    <div className="grid gap-5">
       {order.map((g) => {
         const raw = settings.data[g] ?? {};
         const flat = Object.fromEntries(

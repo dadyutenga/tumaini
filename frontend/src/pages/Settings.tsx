@@ -218,45 +218,46 @@ export default function Settings() {
   return (
     <div className="space-y-6">
       <PageHeader title={t.settings.title} description={t.settings.subtitle} />
-      <Tabs
-        value={active}
-        onValueChange={openSection}
-        className="lg:grid lg:grid-cols-[220px_1fr] lg:items-start lg:gap-6"
-      >
-        <nav aria-label={t.settings.title} className="mb-4 lg:sticky lg:top-20 lg:mb-0">
-          <ul className="space-y-0.5">
-            {sections.map((section, index) => {
-              const showGroup = index === 0 || sections[index - 1]?.group !== section.group;
-              const on = section.id === active;
-              return (
-                <li key={section.id}>
-                  {showGroup && (
-                    <p className="px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--od-ink-muted)] first:pt-0">
-                      {section.group}
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => openSection(section.id)}
-                    aria-current={on ? "page" : undefined}
-                    className={
-                      on
-                        ? "flex w-full rounded-[var(--od-app-radius,10px)] bg-[var(--od-surface)] px-2.5 py-1.5 text-left text-[13px] font-semibold text-[var(--od-ink)] shadow-[0_0_0_1px_var(--od-border-strong)]"
-                        : "flex w-full rounded-[var(--od-app-radius,10px)] px-2.5 py-1.5 text-left text-[13px] font-medium text-[var(--od-ink-secondary)] hover:bg-[var(--od-surface-subtle)] hover:text-[var(--od-ink)]"
-                    }
-                  >
-                    {section.label}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+      <Tabs value={active} onValueChange={openSection} className="space-y-6">
+        <nav
+          aria-label={t.settings.title}
+          className="space-y-3 rounded-[var(--od-radius)] border border-[var(--od-border)] bg-[var(--od-surface)] p-4"
+        >
+          {[...new Set(sections.map((section) => section.group))].map((group) => (
+            <div key={group} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <p className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--od-ink-muted)] sm:w-40">
+                {group}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {sections
+                  .filter((section) => section.group === group)
+                  .map((section) => {
+                    const on = section.id === active;
+                    return (
+                      <button
+                        key={section.id}
+                        type="button"
+                        onClick={() => openSection(section.id)}
+                        aria-current={on ? "page" : undefined}
+                        className={
+                          on
+                            ? "rounded-[var(--od-app-radius,10px)] bg-[var(--od-page)] px-3 py-2 text-[13px] font-semibold text-[var(--od-ink)] shadow-[0_0_0_1px_var(--od-border-strong)]"
+                            : "rounded-[var(--od-app-radius,10px)] px-3 py-2 text-[13px] font-medium text-[var(--od-ink-secondary)] hover:bg-[var(--od-surface-subtle)] hover:text-[var(--od-ink)]"
+                        }
+                      >
+                        {section.label}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          ))}
         </nav>
         <div className="min-w-0">
           <TabsContent value="business">
             {form && (
               <form
-                className="od-card max-w-2xl space-y-5 p-6"
+                className="od-card space-y-5 p-6"
                 onSubmit={(e) => {
                   e.preventDefault();
                   save.mutate(form);
@@ -387,7 +388,7 @@ export default function Settings() {
             />
           </TabsContent>
 
-          <TabsContent value="finance" className="max-w-4xl space-y-6">
+          <TabsContent value="finance" className="space-y-6">
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="od-section-title">{t.settings.taxRates}</h3>
