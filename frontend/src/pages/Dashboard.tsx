@@ -590,12 +590,9 @@ export default function Dashboard() {
   );
 
   const [period, setPeriod] = useState<"today" | "week" | "month" | "custom">("month");
-  // The chips follow the switcher in the top bar until one is chosen here, and only offer what the
-  // person works in.
+  // Shop, Services and All live in the sidebar. This page follows that choice.
   const { units, selected, shows } = useBusiness();
-  const [chosen, setBusiness] = useState<"all" | "shop" | "services" | null>(null);
-  const inView = selected === "A" ? "shop" : selected === "B" ? "services" : "all";
-  const business = units.length < 2 ? inView : (chosen ?? inView);
+  const business = selected === "A" ? "shop" : selected === "B" ? "services" : "all";
   const [from, setFrom] = useState(() => `${today().slice(0, 8)}01`);
   const [to, setTo] = useState(() => today());
 
@@ -660,18 +657,6 @@ export default function Dashboard() {
                 { value: "custom", label: t.common.custom },
               ]}
             />
-            {units.length > 1 && (
-              <SegmentedChips
-                ariaLabel={t.common.business}
-                value={business}
-                onChange={setBusiness}
-                options={[
-                  { value: "all", label: t.common.all },
-                  { value: "shop", label: t.common.shop },
-                  { value: "services", label: t.common.services },
-                ]}
-              />
-            )}
             {can("shop.sale.create") && shows("A") && (
               <Button size="sm" onClick={() => navigate("/pos")}>
                 <ShoppingCart size={14} /> {t.dashboard.openPos}
