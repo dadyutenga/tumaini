@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, KeyRound, Plus, SunMoon } from "lucide-react";
+import { Bell, CheckCheck, KeyRound, Plus, SunMoon } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useGet, useWrite } from "@/hooks/useApi";
 import { formatDateTime } from "@/lib/formatters";
@@ -104,15 +104,28 @@ export function NotificationBell() {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 rounded-[var(--od-radius,16px)] p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-start justify-between gap-3">
           <h2 className="od-card-title">{t.common.notifications}</h2>
-          <Link
-            to="/notifications"
-            onClick={() => setOpen(false)}
-            className="text-xs font-medium text-[var(--od-ink-secondary)] underline underline-offset-4 hover:text-[var(--od-ink)]"
-          >
-            {t.common.viewAll}
-          </Link>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            {unread > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-2"
+                disabled={readAll.isPending}
+                onClick={() => readAll.mutate(undefined)}
+              >
+                <CheckCheck size={14} /> {t.common.markAllRead}
+              </Button>
+            )}
+            <Link
+              to="/notifications"
+              onClick={() => setOpen(false)}
+              className="text-xs font-medium text-[var(--od-ink-secondary)] underline underline-offset-4 hover:text-[var(--od-ink)]"
+            >
+              {t.common.viewAll}
+            </Link>
+          </div>
         </div>
         {items.length === 0 ? (
           <p className="mt-3 text-[13px] text-[var(--od-ink-muted)]">
@@ -157,16 +170,6 @@ export function NotificationBell() {
               );
             })}
           </ul>
-        )}
-        {unread > 0 && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-3 w-full"
-            onClick={() => readAll.mutate(undefined)}
-          >
-            {t.common.markAllRead}
-          </Button>
         )}
       </PopoverContent>
     </Popover>

@@ -149,6 +149,7 @@ export default function DashboardLayout() {
             {compact ? APP_NAME : brand}
           </span>
         </Link>
+        <BusinessSwitcher compact={compact} className="mb-3" />
         <Navigation compact={compact} />
       </aside>
 
@@ -232,9 +233,6 @@ export default function DashboardLayout() {
           <div className="ml-auto flex items-center gap-1.5">
             <SearchPalette />
             <QuickNewMenu />
-            <div className="hidden shrink-0 md:block">
-              <BusinessSwitcher />
-            </div>
             <BranchSwitcher />
             <div className="hidden items-center gap-1.5 sm:flex">
               <LanguageSwitcher />

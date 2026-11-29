@@ -4,7 +4,7 @@ import { ArrowUpRight, Check, CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FilterBar, PageHeader, Pager, SegmentedChips } from "@/components/shared/kit";
 import { EmptyState, PageLoader } from "@/components/shared/Display";
-import { useGetPage, useWrite } from "@/hooks/useApi";
+import { useGet, useGetPage, useWrite } from "@/hooks/useApi";
 import { formatDateTime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/features/i18n/i18n";
@@ -39,9 +39,11 @@ export default function Notifications() {
     invalidate: ["/notifications"],
     success: t.notifications.allNotificationsMarkedAsRead,
   });
+  const unreadTotal = useGet<{ unread: number }>("/notifications/unread-count");
 
   const items = query.data?.data ?? [];
-  const unreadCount = items.filter((n) => !(n.is_read ?? Boolean(n.read_at))).length;
+  const unreadOnPage = items.filter((n) => !(n.is_read ?? Boolean(n.read_at))).length;
+  const hasUnread = (unreadTotal.data?.unread ?? unreadOnPage) > 0;
 
   function openNotice(n: Notice) {
     const isRead = n.is_read ?? Boolean(n.read_at);
@@ -55,7 +57,7 @@ export default function Notifications() {
         title={t.common.notifications}
         description={t.notifications.alertsForLowStockDebts}
         actions={
-          unreadCount > 0 ? (
+          hasUnread ? (
             <Button
               variant="outline"
               size="sm"
