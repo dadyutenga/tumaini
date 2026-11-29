@@ -160,6 +160,7 @@ export default {
   temporaryPasswordFor: "Temporary password for {name}",
   shareThisSecurelyTheyMust: "Share this securely. They must change it when signing in.",
   users: "Users",
+  noMatchingPeople: "No one in this view.",
   roles: "Roles",
   employeeProfile: "Employee profile",
   viewProfile: "View profile",

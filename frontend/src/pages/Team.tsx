@@ -1,17 +1,22 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { KeyRound, LogOut, Pencil, Plus, Shield, Trash2, UserPlus } from "lucide-react";
+import { MoreHorizontal, Plus, Trash2, UserPlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   DataGrid,
   Field,
   FilterBar,
   FormDialog,
   NativeSelect,
-  PageHeader,
   Pager,
   StatusBadge,
 } from "@/components/shared/kit";
@@ -197,6 +202,24 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
     (u) => !unitFilter || u.business_units?.includes(unitFilter as BusinessCode),
   );
 
+  function openEdit(u: SessionUser) {
+    setDraft({
+      employee_id: u.employee_id ?? "",
+      name: u.name,
+      phone: u.phone ?? "",
+      email: u.email ?? "",
+      password: "",
+      role_id: u.role_id ?? "",
+      default_branch_id: (u.branch_ids ?? [])[0] ?? "",
+      access: {
+        business_units: u.business_units ?? units,
+        primary_business_unit: u.primary_business_unit ?? units[0],
+        locations: u.locations ?? [],
+      },
+    });
+    setEditingUser(u);
+  }
+
   function onPickEmployee(empId: string) {
     const emp = empById.get(empId);
     if (!emp) {
@@ -222,51 +245,43 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
     }));
   }
 
+  const actions = manage && (
+    <div className="flex shrink-0 flex-wrap gap-2">
+      <Button variant="outline" asChild>
+        <Link to="/people?new=1">
+          <UserPlus size={16} /> {t.common.newEmployee}
+        </Link>
+      </Button>
+      <Button
+        onClick={() => {
+          setDraft(startDraft());
+          setGrantOpen(true);
+        }}
+      >
+        <Plus size={16} /> {t.common.grantAccess}
+      </Button>
+    </div>
+  );
+
   return (
-    <div className="space-y-6">
-      {embedded ? (
-        manage && (
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" asChild>
-              <Link to="/people?new=1">
-                <UserPlus size={16} /> {t.common.newEmployee}
-              </Link>
-            </Button>
-            <Button
-              onClick={() => {
-                setDraft(startDraft());
-                setGrantOpen(true);
-              }}
-            >
-              <Plus size={16} /> {t.common.grantAccess}
-            </Button>
-          </div>
-        )
-      ) : (
-        <PageHeader
-          title={t.common.teamAndRoles}
-          description={t.admin.everyManagerOrStaffMember}
-          actions={
-            manage && (
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" asChild>
-                  <Link to="/people?new=1">
-                    <UserPlus size={16} /> {t.common.newEmployee}
-                  </Link>
-                </Button>
-                <Button
-                  onClick={() => {
-                    setDraft(startDraft());
-                    setGrantOpen(true);
-                  }}
-                >
-                  <Plus size={16} /> {t.common.grantAccess}
-                </Button>
-              </div>
-            )
-          }
-        />
-      )}
+    <div className="space-y-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="max-w-xl">
+          {!embedded && (
+            <h2 className="od-card-title text-[var(--od-ink)]">{t.common.teamAndRoles}</h2>
+          )}
+          <p
+            className={
+              embedded
+                ? "text-[13px] leading-relaxed text-[var(--od-ink-secondary)]"
+                : "od-caption mt-1"
+            }
+          >
+            {t.admin.everyManagerOrStaffMember}
+          </p>
+        </div>
+        {actions}
+      </div>
       {resetResult && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--od-info-mark)]/30 bg-[var(--od-surface-subtle)] p-4 text-sm">
           <div>
@@ -291,12 +306,12 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
           <TabsTrigger value="users">{t.admin.users}</TabsTrigger>
           <TabsTrigger value="roles">{t.admin.roles}</TabsTrigger>
         </TabsList>
-        <TabsContent value="users">
+        <TabsContent value="users" className="space-y-3">
           {units.length > 1 && (
-            <FilterBar className="justify-end">
+            <div className="flex justify-end">
               <NativeSelect
                 aria-label={t.business.business}
-                className="w-48"
+                className="w-52"
                 value={unitFilter}
                 onChange={(e) => setUnitFilter(e.target.value)}
               >
@@ -304,124 +319,92 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
                 <option value="A">{t.business.shopA}</option>
                 <option value="B">{t.business.servicesB}</option>
               </NativeSelect>
-            </FilterBar>
+            </div>
           )}
-          <DataGrid
-            rows={shownUsers}
-            loading={users.isLoading}
-            rowKey={(u) => u.id}
-            columns={[
-              {
-                header: t.common.name2,
-                cell: (u) => <span className="font-medium text-[var(--od-ink)]">{u.name}</span>,
-              },
-              {
-                header: t.common.contact,
-                cell: (u) => (
-                  <span className="od-mono text-xs text-[var(--od-ink-secondary)]">
-                    {u.phone ?? u.email ?? "-"}
-                  </span>
-                ),
-              },
-              {
-                header: t.admin.employeeProfile,
-                cell: (u) => {
-                  if (u.employee_id) {
-                    const emp = empById.get(u.employee_id);
-                    return (
-                      <Link
-                        to={`/employees/${u.employee_id}`}
-                        className="text-xs font-medium text-[var(--od-info)] hover:underline"
-                      >
-                        {emp
-                          ? `${emp.employee_no} · ${emp.position || t.common.employee}`
-                          : t.admin.viewProfile}
-                      </Link>
-                    );
-                  }
-                  return (
-                    <Badge variant="outline" className="text-[11px] text-[var(--od-ink-muted)]">
-                      {u.role_slug === "admin" || u.role_slug === "owner"
-                        ? t.common.owner
-                        : t.common.notLinked}
-                    </Badge>
-                  );
-                },
-              },
-              {
-                header: t.common.role,
-                cell: (u) => (u.role_name ? <Badge variant="secondary">{u.role_name}</Badge> : "-"),
-              },
-              {
-                header: t.business.business,
-                cell: (u) => <BusinessBadges units={u.business_units} />,
-              },
-              {
-                header: t.common.defaultLocation,
-                cell: (u) =>
-                  (u.branch_ids ?? [])
-                    .map((id) => branchNames.get(id) ?? id.slice(0, 6))
-                    .join(", ") || "-",
-              },
-              {
-                header: t.common.status,
-                cell: (u) => <StatusBadge value={u.is_active ? "active" : "inactive"} />,
-              },
-              {
-                header: "",
-                className: "text-right",
-                cell: (u) =>
-                  manage && (
-                    <div className="flex flex-wrap justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setDraft({
-                            employee_id: u.employee_id ?? "",
-                            name: u.name,
-                            phone: u.phone ?? "",
-                            email: u.email ?? "",
-                            password: "",
-                            role_id: u.role_id ?? "",
-                            default_branch_id: (u.branch_ids ?? [])[0] ?? "",
-                            access: {
-                              business_units: u.business_units ?? units,
-                              primary_business_unit: u.primary_business_unit ?? units[0],
-                              locations: u.locations ?? [],
-                            },
-                          });
-                          setEditingUser(u);
-                        }}
-                      >
-                        <Pencil size={13} /> {t.common.edit}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setResetPw("");
-                          setResetTarget(u);
-                        }}
-                      >
-                        <KeyRound size={13} /> {t.admin.resetPw}
-                      </Button>
-                      {u.role_slug !== "admin" && u.role_slug !== "owner" && (
-                        <Button variant="ghost" size="sm" onClick={() => setPermTarget(u)}>
-                          <Shield size={13} /> {t.admin.perms}
-                        </Button>
+          {users.isLoading ? (
+            <p className="od-caption">{t.common.loading}</p>
+          ) : (shownUsers ?? []).length === 0 ? (
+            <p className="od-caption">{t.admin.noMatchingPeople}</p>
+          ) : (
+            <ul className="od-card-flush divide-y divide-[var(--od-border)]">
+              {(shownUsers ?? []).map((u) => {
+                const emp = u.employee_id ? empById.get(u.employee_id) : undefined;
+                const place = (u.branch_ids ?? [])
+                  .map((id) => branchNames.get(id) ?? "")
+                  .filter(Boolean)
+                  .join(", ");
+                const owner = u.role_slug === "admin" || u.role_slug === "owner";
+                return (
+                  <li
+                    key={u.id}
+                    className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-medium text-[var(--od-ink)]">{u.name}</p>
+                        <StatusBadge value={u.is_active ? "active" : "inactive"} />
+                      </div>
+                      <p className="mt-0.5 text-[12px] text-[var(--od-ink-secondary)]">
+                        {u.phone ?? u.email ?? "—"}
+                        {place ? ` · ${place}` : ""}
+                      </p>
+                      {u.employee_id ? (
+                        <Link
+                          to={`/employees/${u.employee_id}`}
+                          className="mt-1 inline-block text-[12px] font-medium text-[var(--od-info)] hover:underline"
+                        >
+                          {emp
+                            ? `${emp.employee_no} · ${emp.position || t.common.employee}`
+                            : t.admin.viewProfile}
+                        </Link>
+                      ) : (
+                        <p className="mt-1 text-[12px] text-[var(--od-ink-muted)]">
+                          {owner ? t.common.owner : t.common.notLinked}
+                        </p>
                       )}
-                      <Button variant="ghost" size="sm" onClick={() => setKickTarget(u)}>
-                        <LogOut size={13} /> {t.common.signOut}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => toggle.mutate(u)}>
-                        {u.is_active ? t.common.deactivate : t.common.activate}
-                      </Button>
                     </div>
-                  ),
-              },
-            ]}
-          />
+                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                      {u.role_name && <Badge variant="secondary">{u.role_name}</Badge>}
+                      <BusinessBadges units={u.business_units} />
+                      {manage && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" aria-label={t.common.more}>
+                              <MoreHorizontal size={16} />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuItem onSelect={() => openEdit(u)}>
+                              {t.common.edit}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                setResetPw("");
+                                setResetTarget(u);
+                              }}
+                            >
+                              {t.admin.resetPassword}
+                            </DropdownMenuItem>
+                            {!owner && (
+                              <DropdownMenuItem onSelect={() => setPermTarget(u)}>
+                                {t.admin.editPermissions}
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem onSelect={() => setKickTarget(u)}>
+                              {t.common.signOut}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => toggle.mutate(u)}>
+                              {u.is_active ? t.common.deactivate : t.common.activate}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <Pager meta={users.data?.meta} onPage={setPage} />
         </TabsContent>
         <TabsContent value="roles" className="space-y-4">

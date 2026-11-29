@@ -168,6 +168,7 @@ export default {
   temporaryPasswordFor: "Nenosiri la muda la {name}",
   shareThisSecurelyTheyMust: "Mpe kwa siri. Lazima alibadilishe akiingia.",
   users: "Watumiaji",
+  noMatchingPeople: "Hakuna mtu katika mwonekano huu.",
   roles: "Majukumu",
   employeeProfile: "Wasifu wa mfanyakazi",
   viewProfile: "Tazama wasifu",
