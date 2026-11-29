@@ -597,7 +597,6 @@ export function SettingsGroups({ groups }: { groups?: string[] }) {
             name={g}
             initial={flat}
             extraDefaults={extra[g]}
-            omit={g === "system" ? ["language"] : undefined}
             canEdit={can("settings.manage")}
           />
         );
