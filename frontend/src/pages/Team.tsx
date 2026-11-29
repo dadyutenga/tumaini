@@ -73,7 +73,7 @@ const blankGrant = {
 
 export default function Team({ embedded = false }: { embedded?: boolean }) {
   const { t } = useI18n();
-  const { can, me } = useAuth();
+  const { can } = useAuth();
   const manage = can("security.user.manage");
   const [editingRole, setEditingRole] = useState<string | null | undefined>(undefined);
   const [retireRole, setRetireRole] = useState<Role | null>(null);
@@ -85,7 +85,10 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
     "/employees",
     { per_page: 200 },
     // Anyone may need a login, wherever they work.
-    { enabled: manage || can("hr.employee.view"), branch: me?.is_owner ? "all" : undefined },
+    {
+      enabled: manage || can("hr.employee.view"),
+      branch: can("dashboard.business.view") ? "all" : undefined,
+    },
   );
 
   const [grantOpen, setGrantOpen] = useState(false);
@@ -200,6 +203,11 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
   }
   const shownUsers = users.data?.data.filter(
     (u) => !unitFilter || u.business_units?.includes(unitFilter as BusinessCode),
+  );
+  const accounts = (shownUsers ?? []).filter((u) => !u.employee_id);
+  const linked = (shownUsers ?? []).filter((u) => u.employee_id);
+  const waitingEmployees = unlinkedEmployees.filter(
+    (e) => !unitFilter || e.business_unit === unitFilter,
   );
 
   function openEdit(u: SessionUser) {
@@ -323,87 +331,138 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
           )}
           {users.isLoading ? (
             <p className="od-caption">{t.common.loading}</p>
-          ) : (shownUsers ?? []).length === 0 ? (
-            <p className="od-caption">{t.admin.noMatchingPeople}</p>
           ) : (
-            <ul className="od-card-flush divide-y divide-[var(--od-border)]">
-              {(shownUsers ?? []).map((u) => {
-                const emp = u.employee_id ? empById.get(u.employee_id) : undefined;
-                const place = (u.branch_ids ?? [])
-                  .map((id) => branchNames.get(id) ?? "")
-                  .filter(Boolean)
-                  .join(", ");
-                const owner = u.role_slug === "admin" || u.role_slug === "owner";
-                return (
-                  <li
-                    key={u.id}
-                    className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-medium text-[var(--od-ink)]">{u.name}</p>
-                        <StatusBadge value={u.is_active ? "active" : "inactive"} />
-                      </div>
-                      <p className="mt-0.5 text-[12px] text-[var(--od-ink-secondary)]">
-                        {u.phone ?? u.email ?? "—"}
-                        {place ? ` · ${place}` : ""}
-                      </p>
-                      {u.employee_id ? (
-                        <Link
-                          to={`/employees/${u.employee_id}`}
-                          className="mt-1 inline-block text-[12px] font-medium text-[var(--od-info)] hover:underline"
-                        >
-                          {emp
-                            ? `${emp.employee_no} · ${emp.position || t.common.employee}`
-                            : t.admin.viewProfile}
-                        </Link>
-                      ) : (
-                        <p className="mt-1 text-[12px] text-[var(--od-ink-muted)]">
-                          {owner ? t.common.owner : t.common.notLinked}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                      {u.role_name && <Badge variant="secondary">{u.role_name}</Badge>}
-                      <BusinessBadges units={u.business_units} />
-                      {manage && (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" aria-label={t.common.more}>
-                              <MoreHorizontal size={16} />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-48">
-                            <DropdownMenuItem onSelect={() => openEdit(u)}>
-                              {t.common.edit}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                setResetPw("");
-                                setResetTarget(u);
-                              }}
-                            >
-                              {t.admin.resetPassword}
-                            </DropdownMenuItem>
-                            {!owner && (
-                              <DropdownMenuItem onSelect={() => setPermTarget(u)}>
-                                {t.admin.editPermissions}
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem onSelect={() => setKickTarget(u)}>
-                              {t.common.signOut}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => toggle.mutate(u)}>
-                              {u.is_active ? t.common.deactivate : t.common.activate}
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="space-y-6">
+              {(
+                [
+                  [t.admin.accountsWithoutEmployee, accounts],
+                  [t.admin.employeesWithLogin, linked],
+                ] as const
+              ).map(([title, rows]) => (
+                <section key={title} className="space-y-2">
+                  <h3 className="text-[13px] font-semibold text-[var(--od-ink)]">{title}</h3>
+                  {rows.length === 0 ? (
+                    <p className="od-caption">{t.admin.noMatchingPeople}</p>
+                  ) : (
+                    <ul className="od-card-flush divide-y divide-[var(--od-border)]">
+                      {rows.map((u) => {
+                        const emp = u.employee_id ? empById.get(u.employee_id) : undefined;
+                        const place = (u.branch_ids ?? [])
+                          .map((id) => branchNames.get(id) ?? "")
+                          .filter(Boolean)
+                          .join(", ");
+                        const owner = u.role_slug === "admin" || u.role_slug === "owner";
+                        return (
+                          <li
+                            key={u.id}
+                            className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-medium text-[var(--od-ink)]">{u.name}</p>
+                                <StatusBadge value={u.is_active ? "active" : "inactive"} />
+                              </div>
+                              <p className="mt-0.5 text-[12px] text-[var(--od-ink-secondary)]">
+                                {u.phone ?? u.email ?? "—"}
+                                {place ? ` · ${place}` : ""}
+                              </p>
+                              {u.employee_id ? (
+                                <Link
+                                  to={`/employees/${u.employee_id}`}
+                                  className="mt-1 inline-block text-[12px] font-medium text-[var(--od-info)] hover:underline"
+                                >
+                                  {emp
+                                    ? `${emp.employee_no} · ${emp.position || t.common.employee}`
+                                    : t.admin.viewProfile}
+                                </Link>
+                              ) : (
+                                <p className="mt-1 text-[12px] text-[var(--od-ink-muted)]">
+                                  {owner ? t.common.owner : t.common.notLinked}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                              {u.role_name && <Badge variant="secondary">{u.role_name}</Badge>}
+                              <BusinessBadges units={u.business_units} />
+                              {manage && (
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button variant="ghost" size="icon" aria-label={t.common.more}>
+                                      <MoreHorizontal size={16} />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-48">
+                                    <DropdownMenuItem onSelect={() => openEdit(u)}>
+                                      {t.common.edit}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onSelect={() => {
+                                        setResetPw("");
+                                        setResetTarget(u);
+                                      }}
+                                    >
+                                      {t.admin.resetPassword}
+                                    </DropdownMenuItem>
+                                    {!owner && (
+                                      <DropdownMenuItem onSelect={() => setPermTarget(u)}>
+                                        {t.admin.editPermissions}
+                                      </DropdownMenuItem>
+                                    )}
+                                    <DropdownMenuItem onSelect={() => setKickTarget(u)}>
+                                      {t.common.signOut}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => toggle.mutate(u)}>
+                                      {u.is_active ? t.common.deactivate : t.common.activate}
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+              ))}
+              <section className="space-y-2">
+                <h3 className="text-[13px] font-semibold text-[var(--od-ink)]">
+                  {t.admin.employeesWithoutLogin}
+                </h3>
+                {waitingEmployees.length === 0 ? (
+                  <p className="od-caption">{t.admin.noMatchingPeople}</p>
+                ) : (
+                  <ul className="od-card-flush divide-y divide-[var(--od-border)]">
+                    {waitingEmployees.map((e) => (
+                      <li
+                        key={e.id}
+                        className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-[var(--od-ink)]">{e.name}</p>
+                          <p className="mt-0.5 text-[12px] text-[var(--od-ink-secondary)]">
+                            {e.employee_no}
+                            {e.position ? ` · ${e.position}` : ""}
+                          </p>
+                        </div>
+                        {manage && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              onPickEmployee(e.id);
+                              setGrantOpen(true);
+                            }}
+                          >
+                            {t.common.grantAccess}
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
           )}
           <Pager meta={users.data?.meta} onPage={setPage} />
         </TabsContent>

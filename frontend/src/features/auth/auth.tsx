@@ -291,7 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Auth>(() => {
     const perms = me?.permissions ?? {};
     const limits = me?.limits ?? {};
-    const can = (permission: string) => Boolean(me?.is_owner || perms[permission]);
+    const can = (permission: string) => Boolean(perms[permission]);
     const limit = (code: string) => limits[code] ?? null;
     return {
       status,

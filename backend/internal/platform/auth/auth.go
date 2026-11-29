@@ -291,22 +291,13 @@ func unitByCode(units []Unit, code string) *Unit {
 }
 
 // Has reports whether the caller holds a permission code.
-// The business owner/admin always holds every permission.
+// Being an Admin does not grant a permission that is not on the role.
 func (p *Principal) Has(code string) bool {
-	if p.IsOwner {
-		return true
-	}
 	_, ok := p.Perms[code]
 	return ok
 }
 
 func (p *Principal) Can(key string) (Grant, bool) {
-	if p.IsOwner {
-		if g, ok := p.Perms[key]; ok {
-			return g, true
-		}
-		return Grant{Scope: "all"}, true
-	}
 	g, ok := p.Perms[key]
 	return g, ok
 }
@@ -318,7 +309,7 @@ func (p *Principal) CanAccessAllBranches() bool {
 	if len(p.Locations) > 0 {
 		return false
 	}
-	if p.IsOwner || len(p.BranchIDs) == 0 {
+	if len(p.BranchIDs) == 0 {
 		return true
 	}
 	for _, perm := range []string{
@@ -363,7 +354,7 @@ func (p *Principal) BranchFilter(g Grant) []uuid.UUID {
 	if len(p.Locations) > 0 {
 		return p.Locations
 	}
-	if p.IsOwner || g.Scope == "all" {
+	if g.Scope == "all" {
 		return nil
 	}
 	if p.BranchIDs == nil {
@@ -380,9 +371,6 @@ func (p *Principal) ScopeBranches(key string) []uuid.UUID {
 
 // OwnOnly returns the user ID when the grant is limited to own records.
 func (p *Principal) OwnOnly(key string) *uuid.UUID {
-	if p.IsOwner {
-		return nil
-	}
 	if g, ok := p.Can(key); ok && g.Scope == "own" {
 		id := p.UserID
 		return &id
@@ -393,9 +381,6 @@ func (p *Principal) OwnOnly(key string) *uuid.UUID {
 // SeesBranch reports whether a single record in branch is inside the caller's scope for key.
 // Detail routes return 404 when this is false, so existence is not revealed.
 func (p *Principal) SeesBranch(key string, branch uuid.UUID) bool {
-	if p.IsOwner {
-		return true
-	}
 	g, ok := p.Can(key)
 	if !ok {
 		return false

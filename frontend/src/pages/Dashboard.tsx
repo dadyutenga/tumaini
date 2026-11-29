@@ -364,7 +364,11 @@ function StaffHome() {
     <div className="space-y-6">
       <PageHeader
         title={`${greeting(t)}, ${user?.name.split(" ")[0] ?? ""}`}
-        description={t.dashboard.yourSalesAssignedJobsTasks}
+        description={
+          can("shop.sale.create")
+            ? t.dashboard.yourSalesAssignedJobsTasks
+            : t.dashboard.yourServiceJobs
+        }
         actions={
           d?.attendance !== null && (
             <Button
@@ -574,10 +578,9 @@ function StaffHome() {
 /** SRS Section 5: Unified Admin & Manager Dashboard. */
 export default function Dashboard() {
   const { t } = useI18n();
-  const { me, can, canAny, user } = useAuth();
+  const { can, canAny, user } = useAuth();
   const navigate = useNavigate();
-  const isStaffHome =
-    !me?.is_owner && !canAny("dashboard.business.view", "dashboard.operations.view");
+  const isStaffHome = !canAny("dashboard.business.view", "dashboard.operations.view");
   const canDecideApprovals = canAny(
     "shop.discount.approve",
     "shop.return.approve",
@@ -620,12 +623,12 @@ export default function Dashboard() {
   }
   const d = dash.data;
 
-  const canBusinessDash = Boolean(me?.is_owner) || can("dashboard.business.view");
+  const canBusinessDash = can("dashboard.business.view");
   const showSalesKpi = Boolean(d?.sales) || (business !== "services" && units.includes("A"));
   const showServicesKpi =
     Boolean(d?.service_income) || (business !== "shop" && units.includes("B"));
   const showExpensesKpi = Boolean(d?.expenses) || canBusinessDash;
-  const showProfitKpi = Boolean(d?.profit) || Boolean(me?.is_owner) || can("reports.profit.view");
+  const showProfitKpi = Boolean(d?.profit) || can("reports.business.view");
 
   const owedToUs = toNumber(d?.outstanding?.customers_owe) + toNumber(d?.outstanding?.clients_owe);
   const weOwe =

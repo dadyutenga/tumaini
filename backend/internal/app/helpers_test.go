@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"bms/internal/app"
@@ -81,7 +82,20 @@ func newEnvWithClock(t *testing.T, clk clock.Clock) *env {
 	}, "")
 	require.Equal(t, 201, reg.code, reg.raw)
 	c.token, c.branch = str(reg.data["access_token"]), str(reg.data["branch_id"])
-	return &env{app: a, owner: c, branch: c.branch, phone: phone}
+	e := &env{app: a, owner: c, branch: c.branch, phone: phone}
+	// Flow tests drive the whole business through the setup account. The Admin role itself
+	// no longer holds every permission, so this account is given the rest explicitly.
+	require.NoError(t, a.DB.InGlobalTx(context.Background(), func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO app.role_permissions (role_id, permission_code)
+			SELECT r.id, p.code
+			  FROM app.roles r
+			  CROSS JOIN app.permissions p
+			 WHERE r.code = 'admin' AND r.is_system
+			ON CONFLICT DO NOTHING`)
+		return err
+	}))
+	return e
 }
 
 // roleID returns the id of a role by slug: owner, manager or staff.

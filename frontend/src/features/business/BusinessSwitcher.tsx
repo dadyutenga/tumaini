@@ -15,12 +15,13 @@ export function BusinessSwitcher({
 }) {
   const { t } = useI18n();
   const { units, selected, setBusiness } = useBusiness();
-  const { me, setBranchId } = useAuth();
+  const { can, me, setBranchId } = useAuth();
   if (units.length < 2) return null;
   const choose = (choice: BusinessChoice) => {
     setBusiness(choice);
     // A branch belongs to one business, so showing both means looking at every branch.
-    if (choice === "all" && me?.is_owner) setBranchId("all");
+    if (choice === "all" && (can("dashboard.business.view") || can("settings.manage")))
+      setBranchId("all");
   };
   const options: { value: BusinessChoice; label: string; icon: typeof Store }[] = [
     { value: "A", label: t.common.shop, icon: Store },
