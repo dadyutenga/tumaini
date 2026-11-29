@@ -116,8 +116,7 @@ export default {
   notificationRulesSaved: "Notification rules saved",
   testNotificationSent: "Test notification sent!",
   alertChannelsByEvent: "Alert Channels by Event ({count})",
-  chooseWhichAlertsGoTo:
-    "Choose which alerts go to In-App, Email, or SMS across Shop, Finance, HR, Services and Design.",
+  chooseWhichAlertsGoTo: "Choose which alerts stay in the app or go out by SMS.",
   saveRules: "Save rules",
   event: "Event",
   inApp: "In-App",

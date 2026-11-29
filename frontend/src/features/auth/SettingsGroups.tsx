@@ -64,12 +64,14 @@ function GroupForm({
   initial,
   canEdit,
   extraDefaults,
+  omit,
   onChange,
 }: {
   name: string;
   initial: Group;
   canEdit: boolean;
   extraDefaults?: Group;
+  omit?: string[];
   onChange?: (next: Group) => void;
 }) {
   const { t } = useI18n();
@@ -84,7 +86,7 @@ function GroupForm({
     success: fmt(t.settings.saved, { value: titlesFor(t)[name] ?? name }),
   });
 
-  const entries = Object.entries(merged);
+  const entries = Object.entries(merged).filter(([key]) => !omit?.includes(key));
   if (entries.length === 0) return null;
 
   function patch(k: string, val: Value) {
@@ -452,7 +454,13 @@ export function NotificationsSettingsPanel() {
             <Button
               size="sm"
               disabled={saveRules.isPending}
-              onClick={() => saveRules.mutate({ rules })}
+              onClick={() =>
+                saveRules.mutate({
+                  rules: Object.fromEntries(
+                    Object.entries(rules).map(([key, rule]) => [key, { ...rule, email: false }]),
+                  ),
+                })
+              }
             >
               {saveRules.isPending ? t.common.saving : t.settings.saveRules}
             </Button>
@@ -464,7 +472,6 @@ export function NotificationsSettingsPanel() {
               <tr>
                 <th className="px-3.5 py-2.5 text-left font-medium">{t.settings.event}</th>
                 <th className="px-3 py-2.5 text-center font-medium">{t.settings.inApp}</th>
-                <th className="px-3 py-2.5 text-center font-medium">{t.common.email}</th>
                 <th className="px-3 py-2.5 text-center font-medium">SMS</th>
               </tr>
             </thead>
@@ -476,7 +483,7 @@ export function NotificationsSettingsPanel() {
                     <td className="px-3.5 py-2.5 font-medium text-[var(--od-ink)]">
                       {ruleLabels(t)[k] ?? label(t, k)}
                     </td>
-                    {(["in_app", "email", "sms"] as const).map((col) => (
+                    {(["in_app", "sms"] as const).map((col) => (
                       <td key={col} className="px-3 py-2.5 text-center">
                         <input
                           type="checkbox"
@@ -528,7 +535,6 @@ export function NotificationsSettingsPanel() {
                 <option value="in_app">{t.settings.inAppNotification}</option>
                 <option value="sms">SMS</option>
                 <option value="whatsapp">WhatsApp</option>
-                <option value="email">{t.common.email}</option>
               </NativeSelect>
             </Field>
             <Field
@@ -573,7 +579,7 @@ export function SettingsGroups({ groups }: { groups?: string[] }) {
   const { can } = useAuth();
   const settings = useGet<SettingsMap>("/settings");
   if (!settings.data) return null;
-  const order = groups ?? ["tax", "currency", "sales", "payroll", "system"];
+  const order = (groups ?? ["tax", "sales", "payroll", "system"]).filter((g) => g !== "currency");
   const extra: Record<string, Group> = {
     system: { default_low_stock: 5 },
     sales: { discount_limit_percent: 20 },
@@ -591,6 +597,7 @@ export function SettingsGroups({ groups }: { groups?: string[] }) {
             name={g}
             initial={flat}
             extraDefaults={extra[g]}
+            omit={g === "system" ? ["language"] : undefined}
             canEdit={can("settings.manage")}
           />
         );

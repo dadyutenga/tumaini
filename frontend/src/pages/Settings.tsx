@@ -431,7 +431,7 @@ export default function Settings() {
             </div>
 
             <PaymentMethodsPanel />
-            <SettingsGroups groups={["tax", "currency", "sales"]} />
+            <SettingsGroups groups={["tax", "sales"]} />
           </TabsContent>
 
           <TabsContent value="documents">

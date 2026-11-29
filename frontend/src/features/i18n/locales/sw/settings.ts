@@ -119,8 +119,7 @@ export default {
   notificationRulesSaved: "Kanuni za arifa zimehifadhiwa",
   testNotificationSent: "Arifa ya majaribio imetumwa!",
   alertChannelsByEvent: "Njia za Arifa kwa Tukio ({count})",
-  chooseWhichAlertsGoTo:
-    "Chagua arifa zipi ziende Ndani ya Mfumo, Barua pepe au SMS kwa Duka, Fedha, HR, Huduma na Ubunifu.",
+  chooseWhichAlertsGoTo: "Chagua arifa zipi zibaki ndani ya mfumo au zitume kwa SMS.",
   saveRules: "Hifadhi kanuni",
   event: "Tukio",
   inApp: "Ndani ya mfumo",
