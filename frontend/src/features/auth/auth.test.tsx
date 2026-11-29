@@ -93,11 +93,24 @@ describe("ProtectedRoute", () => {
     expect(await screen.findByText("Denied")).toBeInTheDocument();
   });
 
-  it("lets the owner through every permission check", async () => {
+  it("does not treat the owner flag as every permission", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
         url.endsWith("/auth/refresh") ? json({ data: { access_token: "t" } }) : json(me({}, true)),
+      ),
+    );
+    mount("security.user.manage");
+    expect(await screen.findByText("Denied")).toBeInTheDocument();
+  });
+
+  it("lets the owner through a permission the role actually holds", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/auth/refresh")
+          ? json({ data: { access_token: "t" } })
+          : json(me({ "security.user.manage": { scope: "all", limit: null } }, true)),
       ),
     );
     mount("security.user.manage");

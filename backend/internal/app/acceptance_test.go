@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -47,6 +48,8 @@ func TestAcceptance(t *testing.T) {
 	token := str(reg.data["access_token"])
 	branchA := str(reg.data["branch_id"])
 	c.token, c.branch = token, branchA
+	e := &env{app: application, owner: c, branch: branchA}
+	c.delegate = func(t *testing.T) *client { return e.operator(t) }
 
 	roles := c.call(t, http.MethodGet, "/api/v1/roles", nil, "")
 	require.Equal(t, 200, roles.code, roles.raw)
@@ -128,7 +131,8 @@ func TestAcceptance(t *testing.T) {
 	accounts = c.call(t, http.MethodGet, "/api/v1/money-accounts", nil, "")
 	till = find(asList(accounts.body["data"]), "id", tillID)
 	require.True(t, dec(till["balance"]).Equal(decimal.RequireFromString("7500")), till)
-	detail := c.call(t, http.MethodGet, "/api/v1/sales/"+saleID, nil, "")
+	// Line profit needs the cost permission, which the Admin role does not hold.
+	detail := c.delegate(t).call(t, http.MethodGet, "/api/v1/sales/"+saleID, nil, "")
 	require.True(t, dec(detail.data["profit"]).Equal(decimal.RequireFromString("3000")), detail.raw)
 
 	itemID := str(asList(detail.data["items"])[0]["id"])
@@ -379,6 +383,17 @@ type client struct {
 	token  string
 	branch string
 	unit   string // X-Business-Unit
+	// delegate runs a day-to-day request the Admin role is no longer granted.
+	// It is set on the admin client in flow tests. A nil delegate leaves the 403 as the admin's.
+	delegate func(t *testing.T) *client
+	// refresh signs this client in again. Flow tests move the clock past the access token.
+	refresh func(t *testing.T) string
+}
+
+func (c *client) withBranch(branch string) *client {
+	next := *c
+	next.branch = branch
+	return &next
 }
 
 type result struct {
@@ -391,6 +406,22 @@ type result struct {
 func (c *client) as(t *testing.T, branch string) { c.branch = branch }
 
 func (c *client) call(t *testing.T, method, path string, body any, idem string) result {
+	t.Helper()
+	res := c.once(t, method, path, body, idem)
+	if c.delegate != nil && res.code == http.StatusForbidden && errCode(res.body) == "permission_denied" && delegatedPath(path) {
+		other := c.delegate(t)
+		other.branch, other.unit = c.branch, c.unit
+		again := other.once(t, method, path, body, idem)
+		if again.code == http.StatusUnauthorized && other.refresh != nil {
+			other.token = other.refresh(t)
+			again = other.once(t, method, path, body, idem)
+		}
+		return again
+	}
+	return res
+}
+
+func (c *client) once(t *testing.T, method, path string, body any, idem string) result {
 	t.Helper()
 	var buf bytes.Buffer
 	if body != nil {
@@ -418,6 +449,32 @@ func (c *client) call(t *testing.T, method, path string, body any, idem string) 
 	_ = json.Unmarshal(raw, &parsed)
 	data, _ := parsed["data"].(map[string]any)
 	return result{code: resp.StatusCode, body: parsed, data: data, raw: string(raw)}
+}
+
+// delegatedPath is day-to-day shop, services and finance work the Admin role does not hold.
+// A 403 on these routes in a flow test is the old assumption that Admin could do all of it.
+func delegatedPath(path string) bool {
+	rest := strings.TrimPrefix(path, "/api/v1/")
+	rest, _, _ = strings.Cut(rest, "?")
+	seg, _, _ := strings.Cut(rest, "/")
+	if seg == "sales" && (strings.Contains(rest, "/payments") || strings.Contains(rest, "/returns")) {
+		return true
+	}
+	switch seg {
+	case "products", "categories", "units", "stock", "stock-entries", "stock-adjustments", "stock-transfers",
+		"suppliers", "purchase-orders", "purchase-invoices", "purchase-returns", "goods-receipts", "quotations",
+		"clients", "projects", "design-jobs", "service-catalog", "service-invoices", "service-quotations",
+		"service-payments", "service-costs", "tasks", "renewals", "contractors", "client-documents",
+		"print-orders", "services", "customers", "tills",
+		"money-accounts", "money-transfers", "income", "income-categories", "drawings", "statutory-payments",
+		"transactions", "ledger", "expenses", "recurring-expenses", "petty-cash", "expense-categories",
+		"payments", "debts", "day-closings", "periods", "schedules", "attendance", "leave-requests", "leave-types",
+		"attachments", "files", "search", "notifications", "loans", "pay-adjustments", "commission-rules",
+		"salary-components", "salary-payments", "departments", "positions", "holidays":
+		return true
+	default:
+		return false
+	}
 }
 
 func str(v any) string {

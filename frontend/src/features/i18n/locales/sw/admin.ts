@@ -164,7 +164,7 @@ export default {
   userSignedOutOfAll: "Mtumiaji ametolewa kwenye vifaa vyote",
   roleRetired: "Jukumu limestaafishwa",
   everyManagerOrStaffMember:
-    "Kila Meneja au Mfanyakazi anaanza kama Mfanyakazi, kisha anapewa ruhusa na jukumu hapa au kwenye Wafanyakazi.",
+    "Akaunti na rekodi ya mfanyakazi ni tofauti. Msimamizi hahitaji rekodi ya mfanyakazi. Kuunganisha ni hiari. Mfanyakazi anapata akaunti kupitia Mpe ruhusa.",
   temporaryPasswordFor: "Nenosiri la muda la {name}",
   shareThisSecurelyTheyMust: "Mpe kwa siri. Lazima alibadilishe akiingia.",
   users: "Watumiaji",
@@ -180,7 +180,7 @@ export default {
   retire: "Staafisha",
   grantSystemAccessToAn: "Mpe mfanyakazi ruhusa ya mfumo",
   toGetAManagerStaff:
-    "Ili kupata akaunti ya Meneja, Mfanyakazi au Msimamizi, mtu lazima asajiliwe kama mfanyakazi kwanza.",
+    "Mpe ruhusa ndivyo mfanyakazi anavyopata akaunti. Haitengenezi mfanyakazi kwa msimamizi, na akaunti iliyopo si lazima iunganishwe.",
   noEmployeesWaitingForA: "Hakuna mfanyakazi anayesubiri akaunti",
   everyActiveEmployeeAlreadyHas:
     "Kila mfanyakazi hai tayari ana ruhusa ya mfumo, au bado hujaongeza wasifu wa mfanyakazi. Tengeneza mfanyakazi kwanza, kisha mpe jukumu.",
@@ -202,4 +202,8 @@ export default {
     "Majukumu yaliyostaafishwa yanawekwa hayatumiki na hayawezi kupewa mtu. Kwanza wapange upya watumiaji wote.",
   preparingDownload: "Inaandaa faili…",
   downloadLimited: "Faili ina safu {count} za kwanza. Punguza tarehe kupata zilizobaki.",
+  accountsWithoutEmployee: "Akaunti zisizo na mfanyakazi",
+  employeesWithLogin: "Wafanyakazi walio na akaunti",
+  employeesWithoutLogin: "Wafanyakazi wasio na akaunti",
+  linkingOptional: "Kuunganisha ni hiari, pamoja na msimamizi.",
 } satisfies Translations["admin"];

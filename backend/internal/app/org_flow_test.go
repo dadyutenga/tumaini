@@ -204,7 +204,7 @@ func TestBranchesRulesAndScope(t *testing.T) {
 	require.Equal(t, 404, o.call(t, http.MethodPost, "/api/v1/branches/"+key()+"/deactivate", nil, "").code)
 
 	// A branch with stock cannot be closed; an open draft transfer blocks it too; an empty one can.
-	ob := &client{app: e.app.Fiber, token: o.token, branch: bID}
+	ob := o.withBranch(bID)
 	pid := str(ob.call(t, http.MethodPost, "/api/v1/products", map[string]any{"name": "Stocked", "sell_price": "10"}, "").data["id"])
 	in := ob.call(t, http.MethodPost, "/api/v1/stock-entries", map[string]any{"direction": "in", "reason": "opening", "items": []map[string]any{{"product_id": pid, "qty": "2", "unit_cost": "5"}}}, key())
 	require.Equal(t, 201, in.code, in.raw)

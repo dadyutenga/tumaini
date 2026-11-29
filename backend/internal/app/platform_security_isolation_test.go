@@ -90,7 +90,7 @@ func TestAPISecurity_HeadersSQLiUploadsCORSAndErrorRedaction(t *testing.T) {
 
 	// 1. Security headers including HSTS behind HTTPS proxy and Cache-Control: no-store on /api/*.
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/products", nil)
-	req.Header.Set("Authorization", "Bearer "+e.owner.token)
+	req.Header.Set("Authorization", "Bearer "+e.operator(t).token)
 	req.Header.Set("X-Branch-Id", e.branch)
 	req.Header.Set("X-Forwarded-Proto", "https")
 	resp, err := e.app.Fiber.Test(req, fiber.TestConfig{Timeout: 0})

@@ -153,7 +153,7 @@ func TestSalesApprovalsAndScope(t *testing.T) {
 	require.Equal(t, 409, dup.code, dup.raw)
 	ok := o.call(t, http.MethodPost, "/api/v1/approvals/"+reqID+"/approve", map[string]any{"note": "fine"}, key())
 	require.Equal(t, 200, ok.code, ok.raw)
-	got := o.call(t, http.MethodGet, "/api/v1/sales/"+str(s.data["id"]), nil, "")
+	got := mgr.call(t, http.MethodGet, "/api/v1/sales/"+str(s.data["id"]), nil, "")
 	require.Equal(t, "voided", got.data["status"], got.raw)
 	require.True(t, stockQty(t, o, big).Equal(decimal.NewFromInt(2)))
 

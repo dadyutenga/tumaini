@@ -82,9 +82,14 @@ func TestPurchasingFlow(t *testing.T) {
 	require.Equal(t, 200, cancel2.code, cancel2.raw)
 
 	// PO PDF rendering works.
+	who := c
+	if c.delegate != nil {
+		who = c.delegate(t)
+		who.branch = c.branch
+	}
 	pdfReq := httptest.NewRequest(http.MethodGet, "/api/v1/purchase-orders/"+poID+"/pdf", nil)
-	pdfReq.Header.Set("Authorization", "Bearer "+c.token)
-	pdfReq.Header.Set("X-Branch-Id", c.branch)
+	pdfReq.Header.Set("Authorization", "Bearer "+who.token)
+	pdfReq.Header.Set("X-Branch-Id", who.branch)
 	resp, err := c.app.Test(pdfReq, fiber.TestConfig{Timeout: 0})
 	require.NoError(t, err)
 	body, _ := io.ReadAll(resp.Body)

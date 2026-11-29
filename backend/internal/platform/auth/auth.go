@@ -291,22 +291,14 @@ func unitByCode(units []Unit, code string) *Unit {
 }
 
 // Has reports whether the caller holds a permission code.
-// The business owner/admin always holds every permission.
+// IsOwner is the Admin role's rank, not a grant of every permission.
 func (p *Principal) Has(code string) bool {
-	if p.IsOwner {
-		return true
-	}
 	_, ok := p.Perms[code]
 	return ok
 }
 
+// Can returns the caller's grant for a permission code.
 func (p *Principal) Can(key string) (Grant, bool) {
-	if p.IsOwner {
-		if g, ok := p.Perms[key]; ok {
-			return g, true
-		}
-		return Grant{Scope: "all"}, true
-	}
 	g, ok := p.Perms[key]
 	return g, ok
 }

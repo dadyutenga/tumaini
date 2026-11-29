@@ -344,7 +344,7 @@ func TestServicesFlow(t *testing.T) {
 	require.NoError(t, e.app.Jobs.Enqueue(context.Background(), "service_reminders", map[string]any{}))
 	e.runJobs(t)
 	e.runJobs(t)
-	notes := o.call(t, http.MethodGet, "/api/v1/notifications", nil, "")
+	notes := e.operator(t).call(t, http.MethodGet, "/api/v1/notifications", nil, "")
 	require.Equal(t, 200, notes.code, notes.raw)
 	cnt := 0
 	for _, n := range asList(notes.body["data"]) {

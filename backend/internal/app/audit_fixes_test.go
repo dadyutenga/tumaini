@@ -56,13 +56,14 @@ func TestCashiersDoNotSeeCostInSaleResponses(t *testing.T) {
 	require.Equal(t, 201, held.code, held.raw)
 	require.NotContains(t, held.raw, "unit_cost", "a held cart")
 
-	// The Owner still sees it, and so does the stored sale.
-	owner := e.owner.call(t, http.MethodGet, "/api/v1/sales/"+str(sale.data["id"]), nil, "")
-	require.Equal(t, 200, owner.code, owner.raw)
-	require.Contains(t, owner.raw, "unit_cost")
-	ownerSale := e.owner.call(t, http.MethodPost, "/api/v1/sales", map[string]any{"items": items, "payments": []map[string]any{{"method": "cash", "money_account_id": cash, "amount": "6000"}}}, key())
-	require.Equal(t, 201, ownerSale.code, ownerSale.raw)
-	require.Contains(t, ownerSale.raw, "unit_cost")
+	// Cost is a catalogue permission. The Admin grant does not include it; a manager does.
+	mgr := e.manager(t)
+	seen := mgr.call(t, http.MethodGet, "/api/v1/sales/"+str(sale.data["id"]), nil, "")
+	require.Equal(t, 200, seen.code, seen.raw)
+	require.Contains(t, seen.raw, "unit_cost")
+	mgrSale := mgr.call(t, http.MethodPost, "/api/v1/sales", map[string]any{"items": items, "payments": []map[string]any{{"method": "cash", "money_account_id": cash, "amount": "6000"}}}, key())
+	require.Equal(t, 201, mgrSale.code, mgrSale.raw)
+	require.Contains(t, mgrSale.raw, "unit_cost")
 }
 
 // FR-FIN-16 and FR-FIN-18: show the difference first, give a reason to post it, and keep bank balances private.

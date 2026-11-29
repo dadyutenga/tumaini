@@ -81,6 +81,7 @@ func TestUpgradeToOneBusiness(t *testing.T) {
 	_, err = db.Exec(ctx, `DELETE FROM app.tenants WHERE slug = 'second'`)
 	require.NoError(t, err)
 	counts, uniques := rowCounts(ctx, t, db), uniqueColumns(ctx, t, db)
+	beforeRoles := rolePermissionCounts(ctx, t, db)
 	_, err = migrator.Up(ctx, url, database.Migrations, "migrations")
 	require.NoError(t, err)
 
@@ -89,7 +90,9 @@ func TestUpgradeToOneBusiness(t *testing.T) {
 	for table, n := range counts {
 		now, kept := after[table]
 		// The tenants themselves and the removed sign-in features go; the audit trail may grow.
-		if !kept || strings.HasPrefix(table, "audit.") {
+		// The system Admin role loses the permissions it does not keep. Manager, Staff and any
+		// other role keep every grant they had.
+		if !kept || strings.HasPrefix(table, "audit.") || table == "app.role_permissions" {
 			continue
 		}
 		require.Equal(t, n, now, "rows in %s", table)
@@ -97,6 +100,11 @@ func TestUpgradeToOneBusiness(t *testing.T) {
 	}
 	require.Greater(t, compared, 50, "most tables survive the upgrade")
 	require.Positive(t, counts["app.role_permissions"])
+	afterRoles := rolePermissionCounts(ctx, t, db)
+	require.Equal(t, beforeRoles["manager"], afterRoles["manager"], "manager grants stay")
+	require.Equal(t, beforeRoles["staff"], afterRoles["staff"], "staff grants stay")
+	require.Less(t, afterRoles["admin"], beforeRoles["admin"], "admin no longer holds every permission")
+	require.Equal(t, 27, afterRoles["admin"])
 
 	now := uniqueColumns(ctx, t, db)
 	var rewritten int
@@ -131,6 +139,25 @@ func TestUpgradeToOneBusiness(t *testing.T) {
 	require.Equal(t, "A", paidBy)
 	require.Equal(t, 1, version, "giving people a business does not edit their records")
 	require.True(t, changed.Equal(updated))
+}
+
+// rolePermissionCounts is how many grants each system role holds.
+func rolePermissionCounts(ctx context.Context, t *testing.T, db *pgx.Conn) map[string]int {
+	t.Helper()
+	rows, err := db.Query(ctx, `
+		SELECT r.code::text, count(*) FROM app.role_permissions rp
+		JOIN app.roles r ON r.id = rp.role_id GROUP BY r.code`)
+	require.NoError(t, err)
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var code string
+		var n int
+		require.NoError(t, rows.Scan(&code, &n))
+		out[code] = n
+	}
+	require.NoError(t, rows.Err())
+	return out
 }
 
 // rowCounts counts every table of the application, as a superuser so that row security hides none.

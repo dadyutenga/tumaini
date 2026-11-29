@@ -28,11 +28,19 @@ func upload(t *testing.T, app *fiber.App, c *client, path, filename, claimed str
 	req := httptest.NewRequest(http.MethodPost, path, &buf)
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	req.Header.Set("Authorization", "Bearer "+c.token)
+	if c.branch != "" {
+		req.Header.Set("X-Branch-Id", c.branch)
+	}
 	resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	var out bytes.Buffer
 	_, _ = out.ReadFrom(resp.Body)
+	if resp.StatusCode == http.StatusForbidden && c.delegate != nil && delegatedPath(path) {
+		other := c.delegate(t)
+		other.branch, other.unit = c.branch, c.unit
+		return upload(t, app, other, path, filename, claimed, body)
+	}
 	return resp.StatusCode, out.String()
 }
 

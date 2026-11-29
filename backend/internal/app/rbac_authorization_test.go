@@ -152,7 +152,7 @@ func TestRBACSalesAndInventoryStaffRestrictedFromReportsAndFinancialAdjustments(
 	}, key())
 	require.Equal(t, 201, saleRes.code, saleRes.raw)
 	saleID := str(saleRes.data["id"])
-	saleDetail := e.owner.call(t, http.MethodGet, "/api/v1/sales/"+saleID, nil, "")
+	saleDetail := cashierA.call(t, http.MethodGet, "/api/v1/sales/"+saleID, nil, "")
 	require.Equal(t, 200, saleDetail.code, saleDetail.raw)
 	saleItems := asList(saleDetail.data["items"])
 	require.NotEmpty(t, saleItems)

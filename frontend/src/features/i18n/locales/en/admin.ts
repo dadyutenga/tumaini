@@ -156,7 +156,7 @@ export default {
   userSignedOutOfAll: "User signed out of all devices",
   roleRetired: "Role retired",
   everyManagerOrStaffMember:
-    "Every Manager or Staff member starts as an Employee first, then receives system access and a role here or from People.",
+    "An account and an employee record are separate. The admin does not need an employee record. Linking one is optional. An employee gets a login from Grant access.",
   temporaryPasswordFor: "Temporary password for {name}",
   shareThisSecurelyTheyMust: "Share this securely. They must change it when signing in.",
   users: "Users",
@@ -172,7 +172,7 @@ export default {
   retire: "Retire",
   grantSystemAccessToAn: "Grant system access to an employee",
   toGetAManagerStaff:
-    "To get a Manager, Staff, or Admin account, a person must be registered as an employee first.",
+    "Grant access is how an employee gets a login. It does not create an employee for the admin, and an existing account does not have to be linked.",
   noEmployeesWaitingForA: "No employees waiting for a login",
   everyActiveEmployeeAlreadyHas:
     "Every active employee already has system access, or you haven't added an employee profile yet. Create the employee first, then assign their role.",
@@ -196,4 +196,8 @@ export default {
     "Retired roles are marked inactive and can no longer be assigned. Reassign all users first.",
   preparingDownload: "Preparing the download…",
   downloadLimited: "The file has the first {count} rows. Narrow the dates for the rest.",
+  accountsWithoutEmployee: "Accounts with no employee",
+  employeesWithLogin: "Employees with a login",
+  employeesWithoutLogin: "Employees without a login",
+  linkingOptional: "Linking is optional, including for the admin.",
 };

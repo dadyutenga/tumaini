@@ -21,6 +21,8 @@ type env struct {
 	owner  *client
 	branch string
 	phone  string
+	mgr    *client
+	ops    *client
 }
 
 // defaultNow is a Monday morning in Dar es Salaam (05:20 UTC is 08:20 local).
@@ -81,7 +83,41 @@ func newEnvWithClock(t *testing.T, clk clock.Clock) *env {
 	}, "")
 	require.Equal(t, 201, reg.code, reg.raw)
 	c.token, c.branch = str(reg.data["access_token"]), str(reg.data["branch_id"])
-	return &env{app: a, owner: c, branch: c.branch, phone: phone}
+	e := &env{app: a, owner: c, branch: c.branch, phone: phone}
+	// Flow tests still name the admin for day-to-day setup. That work now belongs to a
+	// role that holds the permissions, not to the Admin grant.
+	c.delegate = func(t *testing.T) *client { return e.operator(t) }
+	return e
+}
+
+// operator is one login that holds the whole catalogue, for flow setup the Admin no longer does.
+func (e *env) operator(t *testing.T) *client {
+	t.Helper()
+	if e.ops != nil {
+		return e.ops
+	}
+	cat := e.owner.once(t, http.MethodGet, "/api/v1/permissions", nil, "")
+	require.Equal(t, 200, cat.code, cat.raw)
+	perms := make([]map[string]any, 0)
+	for _, row := range asList(cat.body["data"]) {
+		perms = append(perms, map[string]any{"key": str(row["key"]), "scope": "all"})
+	}
+	require.NotEmpty(t, perms)
+	role := e.owner.once(t, http.MethodPost, "/api/v1/roles", map[string]any{
+		"name": "Day to day", "permissions": perms,
+	}, "")
+	require.Equal(t, 201, role.code, role.raw)
+	phone := uniquePhone()
+	made := e.owner.once(t, http.MethodPost, "/api/v1/users", map[string]any{
+		"name": "Day to day", "phone": phone, "password": "operator-pass-123",
+		"role_id": str(role.data["id"]), "branch_ids": []string{e.branch},
+	}, "")
+	require.Equal(t, 201, made.code, made.raw)
+	e.ops = &client{
+		app: e.app.Fiber, token: login(t, e.app.Fiber, phone, "operator-pass-123"), branch: e.branch,
+		refresh: func(t *testing.T) string { return login(t, e.app.Fiber, phone, "operator-pass-123") },
+	}
+	return e.ops
 }
 
 // roleID returns the id of a role by slug: owner, manager or staff.
@@ -109,6 +145,16 @@ func (e *env) user(t *testing.T, slug string, branches ...string) (*client, stri
 	return &client{app: e.app.Fiber, token: login(t, e.app.Fiber, phone, slug+"-pass-123"), branch: branches[0]}, str(res.data["id"])
 }
 
+// manager is a Manager login. Day-to-day stock, purchasing and services stay on that role,
+// so flow setup uses it instead of the Admin.
+func (e *env) manager(t *testing.T) *client {
+	t.Helper()
+	if e.mgr == nil {
+		e.mgr, _ = e.user(t, "manager")
+	}
+	return e.mgr
+}
+
 // cashAccount returns the id of the first cash money account.
 func (e *env) cashAccount(t *testing.T) string {
 	t.Helper()
@@ -122,11 +168,11 @@ func (e *env) cashAccount(t *testing.T) string {
 // product creates a stock product and receives qty at cost into the active branch.
 func (e *env) product(t *testing.T, name, price, qty, cost string) string {
 	t.Helper()
-	p := e.owner.call(t, http.MethodPost, "/api/v1/products", map[string]any{"name": name, "sell_price": price}, "")
+	p := e.manager(t).call(t, http.MethodPost, "/api/v1/products", map[string]any{"name": name, "sell_price": price}, "")
 	require.Equal(t, 201, p.code, p.raw)
 	id := str(p.data["id"])
 	if qty != "" {
-		in := e.owner.call(t, http.MethodPost, "/api/v1/stock-entries", map[string]any{
+		in := e.manager(t).call(t, http.MethodPost, "/api/v1/stock-entries", map[string]any{
 			"direction": "in", "reason": "opening", "items": []map[string]any{{"product_id": id, "qty": qty, "unit_cost": cost}},
 		}, key())
 		require.Equal(t, 201, in.code, in.raw)

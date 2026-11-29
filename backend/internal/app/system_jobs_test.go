@@ -26,6 +26,7 @@ func TestScheduledSystemJobs(t *testing.T) {
 
 	// An approved expense that nobody has paid yet. The submitter and the approver must differ.
 	staff, _ := e.user(t, "staff")
+	payer := e.manager(t)
 	cats := o.call(t, http.MethodGet, "/api/v1/expense-categories", nil, "")
 	exp := staff.call(t, http.MethodPost, "/api/v1/expenses", map[string]any{"category_id": asList(cats.body["data"])[0]["id"], "amount": "5000", "description": "Cleaning"}, key())
 	require.Equal(t, 201, exp.code, exp.raw)
@@ -48,7 +49,7 @@ func TestScheduledSystemJobs(t *testing.T) {
 	e.runJobs(t)
 	got := titles(t, o)
 	require.Contains(t, got, "Daily summary")
-	require.Contains(t, got, "Approved expenses unpaid")
+	require.Contains(t, titles(t, payer), "Approved expenses unpaid")
 	require.NotContains(t, got, "Ledger check failed", "a healthy ledger raises no alert")
 	require.NotContains(t, got, "Stock check failed")
 

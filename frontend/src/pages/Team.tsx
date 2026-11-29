@@ -201,6 +201,11 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
   const shownUsers = users.data?.data.filter(
     (u) => !unitFilter || u.business_units?.includes(unitFilter as BusinessCode),
   );
+  const accounts = (shownUsers ?? []).filter((u) => !u.employee_id);
+  const linkedAccounts = (shownUsers ?? []).filter((u) => u.employee_id);
+  const waitingEmployees = unlinkedEmployees.filter(
+    (e) => !unitFilter || e.business_unit === unitFilter,
+  );
 
   function openEdit(u: SessionUser) {
     setDraft({
@@ -243,6 +248,78 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
             )
           : d.access,
     }));
+  }
+
+  function accountRow(u: SessionUser) {
+    const emp = u.employee_id ? empById.get(u.employee_id) : undefined;
+    const place = (u.branch_ids ?? [])
+      .map((id) => branchNames.get(id) ?? "")
+      .filter(Boolean)
+      .join(", ");
+    const owner = u.role_slug === "admin" || u.role_slug === "owner";
+    return (
+      <li key={u.id} className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-medium text-[var(--od-ink)]">{u.name}</p>
+            <StatusBadge value={u.is_active ? "active" : "inactive"} />
+          </div>
+          <p className="mt-0.5 text-[12px] text-[var(--od-ink-secondary)]">
+            {u.phone ?? u.email ?? "—"}
+            {place ? ` · ${place}` : ""}
+          </p>
+          {u.employee_id ? (
+            <Link
+              to={`/employees/${u.employee_id}`}
+              className="mt-1 inline-block text-[12px] font-medium text-[var(--od-info)] hover:underline"
+            >
+              {emp
+                ? `${emp.employee_no} · ${emp.position || t.common.employee}`
+                : t.admin.viewProfile}
+            </Link>
+          ) : (
+            <p className="mt-1 text-[12px] text-[var(--od-ink-muted)]">
+              {owner ? t.common.owner : t.common.notLinked}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          {u.role_name && <Badge variant="secondary">{u.role_name}</Badge>}
+          <BusinessBadges units={u.business_units} />
+          {manage && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label={t.common.more}>
+                  <MoreHorizontal size={16} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem onSelect={() => openEdit(u)}>{t.common.edit}</DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setResetPw("");
+                    setResetTarget(u);
+                  }}
+                >
+                  {t.admin.resetPassword}
+                </DropdownMenuItem>
+                {!owner && (
+                  <DropdownMenuItem onSelect={() => setPermTarget(u)}>
+                    {t.admin.editPermissions}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={() => setKickTarget(u)}>
+                  {t.common.signOut}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => toggle.mutate(u)}>
+                  {u.is_active ? t.common.deactivate : t.common.activate}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      </li>
+    );
   }
 
   const actions = manage && (
@@ -323,87 +400,73 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
           )}
           {users.isLoading ? (
             <p className="od-caption">{t.common.loading}</p>
-          ) : (shownUsers ?? []).length === 0 ? (
-            <p className="od-caption">{t.admin.noMatchingPeople}</p>
           ) : (
-            <ul className="od-card-flush divide-y divide-[var(--od-border)]">
-              {(shownUsers ?? []).map((u) => {
-                const emp = u.employee_id ? empById.get(u.employee_id) : undefined;
-                const place = (u.branch_ids ?? [])
-                  .map((id) => branchNames.get(id) ?? "")
-                  .filter(Boolean)
-                  .join(", ");
-                const owner = u.role_slug === "admin" || u.role_slug === "owner";
-                return (
-                  <li
-                    key={u.id}
-                    className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-medium text-[var(--od-ink)]">{u.name}</p>
-                        <StatusBadge value={u.is_active ? "active" : "inactive"} />
-                      </div>
-                      <p className="mt-0.5 text-[12px] text-[var(--od-ink-secondary)]">
-                        {u.phone ?? u.email ?? "—"}
-                        {place ? ` · ${place}` : ""}
-                      </p>
-                      {u.employee_id ? (
-                        <Link
-                          to={`/employees/${u.employee_id}`}
-                          className="mt-1 inline-block text-[12px] font-medium text-[var(--od-info)] hover:underline"
-                        >
-                          {emp
-                            ? `${emp.employee_no} · ${emp.position || t.common.employee}`
-                            : t.admin.viewProfile}
-                        </Link>
-                      ) : (
-                        <p className="mt-1 text-[12px] text-[var(--od-ink-muted)]">
-                          {owner ? t.common.owner : t.common.notLinked}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                      {u.role_name && <Badge variant="secondary">{u.role_name}</Badge>}
-                      <BusinessBadges units={u.business_units} />
-                      {manage && (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" aria-label={t.common.more}>
-                              <MoreHorizontal size={16} />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-48">
-                            <DropdownMenuItem onSelect={() => openEdit(u)}>
-                              {t.common.edit}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                setResetPw("");
-                                setResetTarget(u);
-                              }}
-                            >
-                              {t.admin.resetPassword}
-                            </DropdownMenuItem>
-                            {!owner && (
-                              <DropdownMenuItem onSelect={() => setPermTarget(u)}>
-                                {t.admin.editPermissions}
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem onSelect={() => setKickTarget(u)}>
-                              {t.common.signOut}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => toggle.mutate(u)}>
-                              {u.is_active ? t.common.deactivate : t.common.activate}
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="space-y-6">
+              <section className="space-y-2">
+                <h3 className="text-sm font-semibold text-[var(--od-ink)]">
+                  {t.admin.accountsWithoutEmployee}
+                </h3>
+                <p className="od-caption">{t.admin.linkingOptional}</p>
+                {accounts.length === 0 ? (
+                  <p className="od-caption">{t.admin.noMatchingPeople}</p>
+                ) : (
+                  <ul className="od-card-flush divide-y divide-[var(--od-border)]">
+                    {accounts.map((u) => accountRow(u))}
+                  </ul>
+                )}
+              </section>
+              <section className="space-y-2">
+                <h3 className="text-sm font-semibold text-[var(--od-ink)]">
+                  {t.admin.employeesWithLogin}
+                </h3>
+                {linkedAccounts.length === 0 ? (
+                  <p className="od-caption">{t.admin.noMatchingPeople}</p>
+                ) : (
+                  <ul className="od-card-flush divide-y divide-[var(--od-border)]">
+                    {linkedAccounts.map((u) => accountRow(u))}
+                  </ul>
+                )}
+              </section>
+              <section className="space-y-2">
+                <h3 className="text-sm font-semibold text-[var(--od-ink)]">
+                  {t.admin.employeesWithoutLogin}
+                </h3>
+                {waitingEmployees.length === 0 ? (
+                  <p className="od-caption">{t.admin.noEmployeesWaitingForA}</p>
+                ) : (
+                  <ul className="od-card-flush divide-y divide-[var(--od-border)]">
+                    {waitingEmployees.map((e) => (
+                      <li
+                        key={e.id}
+                        className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-[var(--od-ink)]">{e.name}</p>
+                          <p className="mt-0.5 text-[12px] text-[var(--od-ink-secondary)]">
+                            {e.employee_no}
+                            {e.position ? ` · ${e.position}` : ""}
+                            {e.phone ? ` · ${e.phone}` : ""}
+                          </p>
+                        </div>
+                        {manage && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label={`${t.common.grantAccess}: ${e.name}`}
+                            onClick={() => {
+                              onPickEmployee(e.id);
+                              setGrantOpen(true);
+                            }}
+                          >
+                            {t.common.grantAccess}
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
           )}
           <Pager meta={users.data?.meta} onPage={setPage} />
         </TabsContent>

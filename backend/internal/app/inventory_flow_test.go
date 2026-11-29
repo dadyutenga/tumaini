@@ -131,7 +131,7 @@ func TestInventoryFlow(t *testing.T) {
 	require.Equal(t, 200, outList.code, outList.raw)
 	require.Len(t, asList(outList.body["data"]), 2)
 
-	cB := &client{app: c.app, token: c.token, branch: branchB}
+	cB := c.withBranch(branchB)
 	inList := cB.call(t, http.MethodGet, "/api/v1/stock-transfers?direction=in&status=dispatched", nil, "")
 	require.Len(t, asList(inList.body["data"]), 1, inList.raw)
 	partial := cB.call(t, http.MethodPost, "/api/v1/stock-transfers/"+trID+"/receive", map[string]any{"items": []map[string]any{{"product_id": rice, "qty_received": "3"}}}, key())

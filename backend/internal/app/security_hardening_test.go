@@ -30,8 +30,9 @@ func (e *env) ownerActor(t *testing.T) db.Actor {
 	return a
 }
 
-// mustRefuse runs one statement as the API database role and requires PostgreSQL to refuse it with a
-// privilege error (42501) or a business-rule error (BM004 or BM001).
+// mustRefuse runs one statement as the API database role and requires PostgreSQL to refuse it.
+// 42501 is a privilege error. BM001 and BM004 are business rules. BM007 is a permission or approval
+// refusal, including a permission the Admin role no longer holds.
 func (e *env) mustRefuse(t *testing.T, a db.Actor, name, sql string, args ...any) {
 	t.Helper()
 	var affected int64
@@ -45,7 +46,7 @@ func (e *env) mustRefuse(t *testing.T, a db.Actor, name, sql string, args ...any
 	})
 	var pe *pgconn.PgError
 	require.Truef(t, errors.As(err, &pe), "%s: the database accepted it (%d rows): %v", name, affected, err)
-	require.Containsf(t, []string{"42501", "BM004", "BM001"}, pe.Code, "%s: unexpected refusal %s", name, pe.Message)
+	require.Containsf(t, []string{"42501", "BM004", "BM001", "BM007"}, pe.Code, "%s: unexpected refusal %s", name, pe.Message)
 }
 
 func TestCompromisedAppRole_CannotRewriteFinalRecords(t *testing.T) {

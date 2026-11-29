@@ -19,6 +19,7 @@ export default {
   whatDoesTheClientWant: "Mteja anataka nini?",
   taskMarkedDone: "Kazi imewekwa imekamilika",
   yourSalesAssignedJobsTasks: "Mauzo yako ya leo, kazi ulizopewa na tahadhari za stoo.",
+  yourJobsAndTasks: "Kazi na majukumu yako.",
   mySalesToday: "Mauzo yangu ya leo",
   recordedUnderYourAccount: "Yaliyorekodiwa kwa akaunti yako",
   salesCount: "Idadi ya mauzo",

@@ -11,7 +11,7 @@ const account = vi.hoisted(() => ({
   branchId: "b1" as string | null,
 }));
 vi.mock("@/features/auth/auth", () => {
-  const can = (permission: string) => account.isOwner || account.permissions.includes(permission);
+  const can = (permission: string) => account.permissions.includes(permission);
   return {
     useAuth: () => ({
       can,
@@ -95,9 +95,26 @@ const optionNames = () => screen.queryAllByRole("option").map((o) => o.textConte
 const selected = () =>
   screen.getAllByRole("option").find((o) => o.getAttribute("aria-selected") === "true");
 
+const ownerPermissions = [
+  "shop.sale.create",
+  "shop.sale.view_all",
+  "shop.product.view",
+  "shop.product.manage",
+  "shop.customer.manage",
+  "shop.discount.approve",
+  "services.client.manage",
+  "services.project.manage",
+  "services.design.manage",
+  "services.invoice.manage",
+  "services.task.manage",
+  "finance.expense.submit",
+  "finance.account.view",
+  "reports.business.view",
+];
+
 beforeEach(() => {
   account.isOwner = true;
-  account.permissions = [];
+  account.permissions = [...ownerPermissions];
   account.branchId = "b1";
   searches = [];
   failing = false;

@@ -50,7 +50,7 @@ func bestHit(res result) map[string]any {
 
 func TestSearchRanksExactMatchesFirst(t *testing.T) {
 	e := newEnv(t, defaultNow)
-	o := e.owner
+	o := e.operator(t)
 	addProduct := func(body map[string]any) string {
 		res := o.call(t, http.MethodPost, "/api/v1/products", body, "")
 		require.Equal(t, 201, res.code, res.raw)
@@ -100,7 +100,7 @@ func TestSearchRanksExactMatchesFirst(t *testing.T) {
 
 func TestSearchFindsAPhoneNumberHoweverItIsTyped(t *testing.T) {
 	e := newEnv(t, defaultNow)
-	o := e.owner
+	o := e.operator(t)
 	res := o.call(t, http.MethodPost, "/api/v1/customers", map[string]any{"name": "Asha Juma", "phone": "0712345678"}, "")
 	require.Equal(t, 201, res.code, res.raw)
 	id := str(res.data["id"])
@@ -118,7 +118,7 @@ func TestSearchFindsAPhoneNumberHoweverItIsTyped(t *testing.T) {
 
 func TestSearchShowsOnlyWhatARoleMaySee(t *testing.T) {
 	e := newEnv(t, defaultNow)
-	o := e.owner
+	o := e.operator(t)
 	cash := e.cashAccount(t)
 	product := e.product(t, "Zebra Router", "100000", "10", "61234")
 	cust := o.call(t, http.MethodPost, "/api/v1/customers", map[string]any{"name": "Zebra Customer", "phone": uniquePhone()}, "")
@@ -208,7 +208,7 @@ func TestSearchReportsAKindThatRunsOutOfTime(t *testing.T) {
 	require.NoError(t, err)
 
 	started := time.Now()
-	found := searchFor(t, e.owner, searchQ("slow"))
+	found := searchFor(t, e.operator(t), searchQ("slow"))
 	require.Less(t, time.Since(started), 5*time.Second)
 	products := searchGroup(found, "product")
 	require.NotNil(t, products, found.raw)

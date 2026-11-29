@@ -17,6 +17,7 @@
 | [../backend/database/DATA_DICTIONARY.md](../backend/database/DATA_DICTIONARY.md) | tables, columns and constraints |
 | [database/database-transition.md](database/database-transition.md) | history and decisions behind the current schema |
 | [swahili-glossary.md](swahili-glossary.md) | Swahili terms used in the interface |
+| [identity-and-access.md](identity-and-access.md) | accounts, employees, the Admin grant, Shop and Services |
 
 ## Original specification
 

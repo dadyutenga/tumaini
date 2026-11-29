@@ -17,6 +17,7 @@ export default {
   whatDoesTheClientWant: "What does the client want?",
   taskMarkedDone: "Task marked done",
   yourSalesAssignedJobsTasks: "Your sales, assigned jobs, tasks and stock alerts for today.",
+  yourJobsAndTasks: "Your jobs and tasks.",
   mySalesToday: "My sales today",
   recordedUnderYourAccount: "Recorded under your account",
   salesCount: "Sales count",

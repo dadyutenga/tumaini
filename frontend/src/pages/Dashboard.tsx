@@ -329,11 +329,37 @@ function QuickJobDialog({
   );
 }
 
-/** SRS Section 2A: Staff Home Screen. */
-function StaffHome() {
+const serviceHomePermissions = [
+  "services.project.manage",
+  "services.project.view_all",
+  "services.design.manage",
+  "services.design.view_all",
+  "services.task.manage",
+  "services.task.view_all",
+  "services.client.manage",
+  "services.quotation.draft",
+  "services.invoice.draft",
+] as const;
+
+/** SRS Section 2A: Staff Home Screen. `services` drops the shop panels. */
+function StaffHome({ services = false }: { services?: boolean }) {
   const { t } = useI18n();
-  const { user, can } = useAuth();
+  const { user, can, canAny } = useAuth();
   const { shows } = useBusiness();
+  const canSell = can("shop.sale.create") && !services;
+  const canJobs =
+    shows("B") &&
+    canAny(
+      "services.project.manage",
+      "services.project.view_all",
+      "services.design.manage",
+      "services.design.view_all",
+      "services.quotation.draft",
+      "services.invoice.draft",
+    );
+  const canTasks =
+    shows("B") &&
+    canAny("services.task.manage", "services.task.view_all", "services.project.manage");
   const navigate = useNavigate();
   const [newJobOpen, setNewJobOpen] = useState(false);
   const meDash = useGet<StaffMePayload>("/dashboard/me");
@@ -364,7 +390,9 @@ function StaffHome() {
     <div className="space-y-6">
       <PageHeader
         title={`${greeting(t)}, ${user?.name.split(" ")[0] ?? ""}`}
-        description={t.dashboard.yourSalesAssignedJobsTasks}
+        description={
+          services ? t.dashboard.yourJobsAndTasks : t.dashboard.yourSalesAssignedJobsTasks
+        }
         actions={
           d?.attendance !== null && (
             <Button
@@ -380,7 +408,7 @@ function StaffHome() {
 
       {/* 3 Speed-First Action Buttons */}
       <div className="grid gap-3 sm:grid-cols-3">
-        {can("shop.sale.create") && shows("A") && (
+        {canSell && shows("A") && (
           <Button
             size="lg"
             className="h-14 justify-start gap-3 rounded-[var(--od-radius,16px)] px-5 text-sm font-semibold"
@@ -391,7 +419,7 @@ function StaffHome() {
             <ArrowUpRight size={15} className="ml-auto opacity-70" />
           </Button>
         )}
-        {(can("services.project.manage") || can("services.design.manage")) && shows("B") && (
+        {canJobs && (
           <Button
             size="lg"
             variant="outline"
@@ -427,7 +455,7 @@ function StaffHome() {
 
       {/* 4 Staff Dashboard Panels */}
       <div className="grid gap-5 lg:grid-cols-2">
-        {shows("A") && (
+        {canSell && shows("A") && (
           <SectionCard
             title={t.dashboard.mySalesToday}
             subtitle={t.dashboard.recordedUnderYourAccount}
@@ -451,7 +479,7 @@ function StaffHome() {
           </SectionCard>
         )}
 
-        {shows("B") && (
+        {canJobs && (
           <SectionCard
             title={t.dashboard.myJobs}
             actions={
@@ -491,7 +519,7 @@ function StaffHome() {
           </SectionCard>
         )}
 
-        {shows("B") && (
+        {canTasks && (
           <SectionCard
             title={t.dashboard.myTasks}
             actions={
@@ -536,7 +564,7 @@ function StaffHome() {
           </SectionCard>
         )}
 
-        {shows("A") && (
+        {canSell && shows("A") && (
           <SectionCard
             title={t.dashboard.productsRunningLow}
             actions={
@@ -574,10 +602,12 @@ function StaffHome() {
 /** SRS Section 5: Unified Admin & Manager Dashboard. */
 export default function Dashboard() {
   const { t } = useI18n();
-  const { me, can, canAny, user } = useAuth();
+  const { can, canAny, user } = useAuth();
   const navigate = useNavigate();
-  const isStaffHome =
-    !me?.is_owner && !canAny("dashboard.business.view", "dashboard.operations.view");
+  const canSell = can("shop.sale.create");
+  const canServicesHome = canAny(...serviceHomePermissions);
+  const isStaffHome = !can("dashboard.business.view") && !can("dashboard.operations.view");
+  const servicesHome = isStaffHome && canServicesHome && !canSell;
   const canDecideApprovals = canAny(
     "shop.discount.approve",
     "shop.return.approve",
@@ -611,7 +641,7 @@ export default function Dashboard() {
     toBody: () => ({ note: "Rejected from dashboard" }),
   });
 
-  if (isStaffHome) return <StaffHome />;
+  if (isStaffHome) return <StaffHome services={servicesHome} />;
   if (dash.isLoading) return <PageLoader />;
   if (dash.isError) {
     return (
@@ -620,12 +650,12 @@ export default function Dashboard() {
   }
   const d = dash.data;
 
-  const canBusinessDash = Boolean(me?.is_owner) || can("dashboard.business.view");
+  const canBusinessDash = can("dashboard.business.view");
   const showSalesKpi = Boolean(d?.sales) || (business !== "services" && units.includes("A"));
   const showServicesKpi =
     Boolean(d?.service_income) || (business !== "shop" && units.includes("B"));
   const showExpensesKpi = Boolean(d?.expenses) || canBusinessDash;
-  const showProfitKpi = Boolean(d?.profit) || Boolean(me?.is_owner) || can("reports.profit.view");
+  const showProfitKpi = Boolean(d?.profit);
 
   const owedToUs = toNumber(d?.outstanding?.customers_owe) + toNumber(d?.outstanding?.clients_owe);
   const weOwe =

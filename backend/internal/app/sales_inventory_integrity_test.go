@@ -46,7 +46,7 @@ func TestSalesIntegrity_ReceiptsBlockedOnUncompletedAndVoidedSales(t *testing.T)
 	require.Equal(t, 202, pending.code, pending.raw)
 	pendingID := str(pending.data["id"])
 	require.Equal(t, 409, cashierA.call(t, http.MethodGet, "/api/v1/sales/"+pendingID+"/receipt", nil, "").code)
-	require.Equal(t, 409, e.owner.call(t, http.MethodGet, "/api/v1/sales/"+pendingID+"/invoice", nil, "").code)
+	require.Equal(t, 409, cashierA.call(t, http.MethodGet, "/api/v1/sales/"+pendingID+"/invoice", nil, "").code)
 
 	// 3. Completed sale CAN generate a receipt for its cashier/owner, NOT for another cashier,
 	//    and once voided, receipt/invoice generation is blocked with 409.
@@ -361,7 +361,7 @@ func TestInventoryIntegrity_ConcurrentOversellNegativeStockAndReturns(t *testing
 	}, key())
 	require.Equal(t, 201, sale.code, sale.raw)
 	saleID := str(sale.data["id"])
-	saleDetail := e.owner.call(t, http.MethodGet, "/api/v1/sales/"+saleID, nil, "")
+	saleDetail := cashierA.call(t, http.MethodGet, "/api/v1/sales/"+saleID, nil, "")
 	saleItemID := str(asList(saleDetail.data["items"])[0]["id"])
 	require.True(t, stockQty(t, e.owner, mug).Equal(rd("2")))
 
@@ -481,7 +481,7 @@ func TestInventoryIntegrity_AdjustmentsTransfersPOReconciliationValuationAndImmu
 	require.Equal(t, 201, tr.code, tr.raw)
 	trID := str(tr.data["id"])
 	require.Equal(t, 200, e.owner.call(t, http.MethodPost, "/api/v1/stock-transfers/"+trID+"/dispatch", nil, key()).code)
-	cB := &client{app: e.owner.app, token: e.owner.token, branch: branchB}
+	cB := e.owner.withBranch(branchB)
 	require.Equal(t, 200, cB.call(t, http.MethodPost, "/api/v1/stock-transfers/"+trID+"/receive", map[string]any{
 		"items": []map[string]any{{"product_id": prodID, "qty_received": "4"}},
 	}, key()).code)

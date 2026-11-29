@@ -20,7 +20,7 @@ const account = vi.hoisted(() => ({
   chosen: vi.fn(),
 }));
 vi.mock("@/features/auth/auth", () => {
-  const can = (permission: string) => account.isOwner || account.permissions.includes(permission);
+  const can = (permission: string) => account.permissions.includes(permission);
   return {
     useAuth: () => ({
       can,
@@ -51,7 +51,18 @@ beforeEach(() => {
   account.units = ["A", "B"];
   account.business = "all";
   account.isOwner = true;
-  account.permissions = [];
+  account.permissions = [
+    "shop.sale.create",
+    "shop.stock.view",
+    "shop.customer.view_all",
+    "finance.account.view",
+    "services.client.view_all",
+    "services.design.view_all",
+    "security.user.manage",
+    "settings.manage",
+    "hr.employee.view",
+    "dashboard.business.view",
+  ];
   account.chosen.mockReset();
   account.chosenBranch.mockReset();
   account.branchId = null;
@@ -240,6 +251,32 @@ describe("the staff home screen", () => {
     mount(<Dashboard />);
     expect(await screen.findByText("New sale (POS)")).toBeInTheDocument();
     expect(screen.getByText("New job")).toBeInTheDocument();
+  });
+
+  it("leans toward services when they can do jobs but not sell", async () => {
+    account.permissions = ["services.project.manage", "services.task.manage"];
+    account.units = ["A", "B"];
+    mount(<Dashboard />);
+    expect(await screen.findByText("New job")).toBeInTheDocument();
+    expect(screen.getByText("My jobs")).toBeInTheDocument();
+    expect(screen.queryByText("New sale (POS)")).not.toBeInTheDocument();
+    expect(screen.queryByText("My sales today")).not.toBeInTheDocument();
+    expect(screen.queryByText("Products running low")).not.toBeInTheDocument();
+  });
+});
+
+describe("the business dashboard", () => {
+  it("shows POS only with shop.sale.create", async () => {
+    account.permissions = ["dashboard.business.view", "shop.sale.create"];
+    mount(<Dashboard />);
+    expect(await screen.findByRole("button", { name: "Open POS" })).toBeInTheDocument();
+  });
+
+  it("hides POS when the person cannot sell", async () => {
+    account.permissions = ["dashboard.business.view"];
+    mount(<Dashboard />);
+    expect(await screen.findByText("Shop sales")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open POS" })).not.toBeInTheDocument();
   });
 });
 
