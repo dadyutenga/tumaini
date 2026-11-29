@@ -206,28 +206,6 @@
   --od-info-mark: #8fbcf7;
 }
 
-/* Optional High-contrast light variant (users who prefer stronger contrast over Soft light). */
-.od[data-mode="light"][data-contrast="high"] {
-  --od-page: #f8f8f8;
-  --od-surface: #ffffff;
-  --od-surface-subtle: rgba(0, 0, 0, 0.05);
-  --od-border: rgba(0, 0, 0, 0.12);
-  --od-border-strong: rgba(0, 0, 0, 0.22);
-  --od-input-border: rgba(0, 0, 0, 0.28);
-  --od-ink: #0d0d0d;
-  --od-ink-secondary: #2e3238;
-  --od-ink-muted: #454a52;
-  --od-grid: #e5e5e5;
-  --od-accent: #111111;
-  --od-accent-ink: #ffffff;
-  --od-link: #1d4ed8;
-  --od-neutral-soft: rgba(0, 0, 0, 0.06);
-  --od-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  --od-shadow-pop: 0 6px 16px -4px rgba(0, 0, 0, 0.16);
-  --od-badge-on-solid: #ffffff;
-  --od-badge-on-warning: #0d0d0d;
-}
-
 /* Signed-in app chrome. Radius is 10px, and the chart slots are a gray ramp,
    separate from the dashboard series colors. */
 .od-app {
@@ -254,22 +232,6 @@
   color: var(--od-app-foreground);
   background: var(--od-app-background);
   font-family: var(--od-app-font);
-}
-
-.od-app[data-mode="light"][data-contrast="high"] {
-  --od-app-background: #f8f8f8;
-  --od-app-foreground: #0d0d0d;
-  --od-app-card: #ffffff;
-  --od-app-primary: #111111;
-  --od-app-primary-foreground: #ffffff;
-  --od-app-secondary: #ededed;
-  --od-app-secondary-foreground: #0d0d0d;
-  --od-app-muted: #ededed;
-  --od-app-muted-foreground: #454a52;
-  --od-app-border: rgba(0, 0, 0, 0.2);
-  --od-app-ring: #1d4ed8;
-  --od-app-destructive: #b42318;
-  --od-app-sidebar: #f2f2f2;
 }
 
 .od-app[data-mode="dark"] {

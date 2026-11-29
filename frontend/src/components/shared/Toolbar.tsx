@@ -173,12 +173,18 @@ export function NotificationBell() {
   );
 }
 
-const THEME_ORDER = ["system", "light", "high-contrast", "dark"] as const;
+const THEME_ORDER = ["system", "light", "dark"] as const;
 export function ThemeToggle() {
   const { t } = useI18n();
-  const [theme, setTheme] = useState(() => localStorage.getItem("theme") ?? "system");
+  const [theme, setTheme] = useState(() => {
+    const stored = localStorage.getItem("theme") ?? "system";
+    return stored === "high-contrast" ? "light" : stored;
+  });
   useEffect(() => {
-    const update = () => setTheme(localStorage.getItem("theme") ?? "system");
+    const update = () => {
+      const stored = localStorage.getItem("theme") ?? "system";
+      setTheme(stored === "high-contrast" ? "light" : stored);
+    };
     window.addEventListener("themechange", update);
     return () => window.removeEventListener("themechange", update);
   }, []);
@@ -192,7 +198,6 @@ export function ThemeToggle() {
   const themeLabels: Record<string, string> = {
     system: t.common.system,
     light: t.common.softLight,
-    "high-contrast": t.common.highContrastLight,
     dark: t.common.dark,
   };
   const label = themeLabels[theme] ?? theme;

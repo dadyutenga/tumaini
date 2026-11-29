@@ -97,7 +97,6 @@ export default {
   youAreAllCaughtUp: "You are all caught up.",
   markAllRead: "Mark all read",
   softLight: "Soft light",
-  highContrastLight: "High contrast light",
   dark: "Dark",
   theme: "Theme: {label}",
   themeChangeTheme: "Theme: {label}. Change theme",

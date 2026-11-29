@@ -100,7 +100,6 @@ export default {
   youAreAllCaughtUp: "Umeshasoma kila kitu.",
   markAllRead: "Weka zote zimesomwa",
   softLight: "Mwanga laini",
-  highContrastLight: "Mwanga wenye utofauti mkubwa",
   dark: "Giza",
   theme: "Mandhari: {label}",
   themeChangeTheme: "Mandhari: {label}. Badilisha mandhari",

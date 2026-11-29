@@ -1,4 +1,4 @@
-import { APP_NAME } from "@/lib/constants";
+import { APP_NAME, APP_TITLE } from "@/lib/constants";
 import { useMemo, useState } from "react";
 import { Link, NavLink, Outlet, matchPath, useLocation } from "react-router-dom";
 import { ChevronDown, ChevronRight, Menu, PanelLeft, PanelLeftClose } from "lucide-react";
@@ -122,13 +122,7 @@ export default function DashboardLayout() {
   const { t, routeLabel } = useI18n();
   const business = useGet<{ name?: string; currency: string }>("/business");
   setActiveCurrency(business.data?.currency);
-  const brand = business.data?.name || APP_NAME;
-  const initials =
-    brand
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? "")
-      .join("") || APP_NAME;
+  const brand = APP_TITLE;
 
   const currentRoute = routes.find((r) =>
     matchPath({ path: r.path, end: true }, location.pathname),
@@ -151,14 +145,9 @@ export default function DashboardLayout() {
             compact && "justify-center px-0",
           )}
         >
-          <span className="od-wordmark grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--od-app-primary)] text-[11px] font-bold text-[var(--od-app-primary-foreground)]">
-            {initials}
+          <span className="od-wordmark truncate text-[15px] font-semibold text-[var(--od-ink)]">
+            {compact ? APP_NAME : brand}
           </span>
-          {!compact && (
-            <span className="od-wordmark truncate text-[15px] font-semibold text-[var(--od-ink)]">
-              {brand}
-            </span>
-          )}
         </Link>
         <Navigation compact={compact} />
       </aside>
@@ -187,11 +176,8 @@ export default function DashboardLayout() {
               side="left"
               className="w-72 overflow-y-auto bg-[var(--od-app-sidebar)] px-3 py-4"
             >
-              <SheetTitle className="od-wordmark mb-4 flex items-center gap-2.5 px-2 text-[15px] font-semibold">
-                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--od-app-primary)] text-[11px] font-bold text-[var(--od-app-primary-foreground)]">
-                  {initials}
-                </span>
-                <span className="truncate">{brand}</span>
+              <SheetTitle className="od-wordmark mb-4 px-2 text-[15px] font-semibold">
+                {brand}
               </SheetTitle>
               <SheetDescription className="sr-only">
                 {t.common.chooseAPageToNavigate}
@@ -266,7 +252,6 @@ export default function DashboardLayout() {
         <footer className="border-t border-[var(--od-border)] px-4 py-4 text-[12px] text-[var(--od-ink-muted)] sm:px-6 lg:px-8">
           <div className="mx-auto flex max-w-[1360px] items-center justify-between">
             <span className="od-wordmark font-medium text-[var(--od-ink-secondary)]">{brand}</span>
-            <span>{t.common.businessManagementSystem}</span>
           </div>
         </footer>
       </div>
