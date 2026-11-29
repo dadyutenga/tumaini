@@ -66,7 +66,7 @@ const blankGrant = {
   } as BusinessAccess,
 };
 
-export default function Team() {
+export default function Team({ embedded = false }: { embedded?: boolean }) {
   const { t } = useI18n();
   const { can, me } = useAuth();
   const manage = can("security.user.manage");
@@ -224,29 +224,49 @@ export default function Team() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t.common.teamAndRoles}
-        description={t.admin.everyManagerOrStaffMember}
-        actions={
-          manage && (
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" asChild>
-                <Link to="/people?new=1">
-                  <UserPlus size={16} /> {t.common.newEmployee}
-                </Link>
-              </Button>
-              <Button
-                onClick={() => {
-                  setDraft(startDraft());
-                  setGrantOpen(true);
-                }}
-              >
-                <Plus size={16} /> {t.common.grantAccess}
-              </Button>
-            </div>
-          )
-        }
-      />
+      {embedded ? (
+        manage && (
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" asChild>
+              <Link to="/people?new=1">
+                <UserPlus size={16} /> {t.common.newEmployee}
+              </Link>
+            </Button>
+            <Button
+              onClick={() => {
+                setDraft(startDraft());
+                setGrantOpen(true);
+              }}
+            >
+              <Plus size={16} /> {t.common.grantAccess}
+            </Button>
+          </div>
+        )
+      ) : (
+        <PageHeader
+          title={t.common.teamAndRoles}
+          description={t.admin.everyManagerOrStaffMember}
+          actions={
+            manage && (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" asChild>
+                  <Link to="/people?new=1">
+                    <UserPlus size={16} /> {t.common.newEmployee}
+                  </Link>
+                </Button>
+                <Button
+                  onClick={() => {
+                    setDraft(startDraft());
+                    setGrantOpen(true);
+                  }}
+                >
+                  <Plus size={16} /> {t.common.grantAccess}
+                </Button>
+              </div>
+            )
+          }
+        />
+      )}
       {resetResult && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--od-info-mark)]/30 bg-[var(--od-surface-subtle)] p-4 text-sm">
           <div>

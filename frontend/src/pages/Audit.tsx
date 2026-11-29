@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { Download, RotateCcw } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DataGrid, Field, PageHeader, Pager } from "@/components/shared/kit";
 import { useDebounce } from "@/hooks/useDebounce";
-import { useGetPage } from "@/hooks/useApi";
-import { downloadCsv } from "@/lib/csv";
+import { errorMessage, useGetPage } from "@/hooks/useApi";
+import { downloadPagedCsv } from "@/lib/csv";
 import { formatDateTime } from "@/lib/formatters";
 import { useI18n } from "@/features/i18n/i18n";
+import { fmt } from "@/features/i18n/format";
 
 interface Entry {
   id: string;
@@ -34,7 +36,7 @@ function summarize(value: unknown): string {
     .join(" · ");
 }
 
-export default function Audit() {
+export default function Audit({ embedded = false }: { embedded?: boolean }) {
   const { t } = useI18n();
   const [action, setAction] = useState("");
   const [entityType, setEntityType] = useState("");
@@ -54,42 +56,54 @@ export default function Audit() {
   const rows = query.data?.data ?? [];
   const hasFilters = Boolean(action || entityType || from || to);
 
-  function exportCsv() {
-    downloadCsv("audit-log.csv", [
-      [
-        t.common.time,
-        t.common.user,
-        t.common.action,
-        t.admin.record,
-        t.admin.recordId,
-        t.common.oldValue,
-        t.common.newValue,
-      ],
-      ...rows.map((e) => [
-        formatDateTime(e.created_at),
-        e.user_name ?? e.user_id ?? t.common.system,
-        e.action,
-        e.entity_type,
-        e.entity_id ?? "",
-        summarize(e.before),
-        summarize(e.after),
-      ]),
-    ]);
+  const [saving, setSaving] = useState(false);
+  async function exportCsv() {
+    setSaving(true);
+    try {
+      const result = await downloadPagedCsv<Entry>(
+        "/audit-logs",
+        { action: debouncedAction, entity_type: debouncedEntity, from, to },
+        "audit-log.csv",
+        [
+          t.common.time,
+          t.common.user,
+          t.common.action,
+          t.admin.record,
+          t.admin.recordId,
+          t.common.oldValue,
+          t.common.newValue,
+        ],
+        (e) => [
+          formatDateTime(e.created_at),
+          e.user_name ?? e.user_id ?? t.common.system,
+          e.action,
+          e.entity_type,
+          e.entity_id ?? "",
+          summarize(e.before),
+          summarize(e.after),
+        ],
+      );
+      if (result.limited) toast.message(fmt(t.admin.downloadLimited, { count: result.count }));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t.admin.auditLog}
-        description={t.admin.whoDidWhatAndWhen}
-        actions={
-          rows.length > 0 && (
-            <Button variant="outline" size="sm" onClick={exportCsv}>
-              <Download size={14} /> {t.common.exportCsv}
-            </Button>
-          )
-        }
-      />
+      {!embedded && <PageHeader title={t.admin.auditLog} description={t.admin.whoDidWhatAndWhen} />}
+      <div className="flex justify-end">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={saving || rows.length === 0}
+          onClick={() => void exportCsv()}
+        >
+          <Download size={14} /> {saving ? t.admin.preparingDownload : t.common.exportCsv}
+        </Button>
+      </div>
 
       <div className="od-card flex flex-wrap items-end gap-3 p-4">
         <Field label={t.common.action}>

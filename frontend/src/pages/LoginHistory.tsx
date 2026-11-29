@@ -10,8 +10,9 @@ import {
   Pager,
   StatusBadge,
 } from "@/components/shared/kit";
-import { useGetPage } from "@/hooks/useApi";
-import { downloadCsv } from "@/lib/csv";
+import { toast } from "sonner";
+import { errorMessage, useGetPage } from "@/hooks/useApi";
+import { downloadPagedCsv } from "@/lib/csv";
 import { formatDateTime } from "@/lib/formatters";
 import { useI18n } from "@/features/i18n/i18n";
 import { fmt } from "@/features/i18n/format";
@@ -28,7 +29,7 @@ interface LoginEvent {
   created_at: string;
 }
 
-export default function LoginHistory() {
+export default function LoginHistory({ embedded = false }: { embedded?: boolean }) {
   const { t } = useI18n();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -36,34 +37,51 @@ export default function LoginHistory() {
   const query = useGetPage<LoginEvent>("/login-history", { from, to, page, per_page: 25 });
   const rows = query.data?.data ?? [];
 
-  function exportCsv() {
-    downloadCsv("login-history.csv", [
-      [t.common.time, t.admin.identifier, t.common.result, "IP", t.common.device],
-      ...rows.map((r) => [
-        formatDateTime(r.created_at),
-        r.identifier,
-        r.success
-          ? t.admin.success
-          : fmt(t.admin.failedReason, { reason: statusLabel(t, r.reason ?? "error") }),
-        r.ip ?? "",
-        r.user_agent ?? "",
-      ]),
-    ]);
+  const [saving, setSaving] = useState(false);
+  async function exportCsv() {
+    setSaving(true);
+    try {
+      const result = await downloadPagedCsv<LoginEvent>(
+        "/login-history",
+        { from, to },
+        "login-history.csv",
+        [t.common.time, t.admin.identifier, t.common.result, "IP", t.common.device],
+        (r) => [
+          formatDateTime(r.created_at),
+          r.identifier,
+          r.success
+            ? t.admin.success
+            : fmt(t.admin.failedReason, { reason: statusLabel(t, r.reason ?? "error") }),
+          r.ip ?? "",
+          r.user_agent ?? "",
+        ],
+      );
+      if (result.limited) toast.message(fmt(t.admin.downloadLimited, { count: result.count }));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t.common.loginHistory}
-        description={t.admin.everySignInAttemptIncluding}
-        actions={
-          rows.length > 0 && (
-            <Button variant="outline" size="sm" onClick={exportCsv}>
-              <Download size={14} /> {t.common.exportCsv}
-            </Button>
-          )
-        }
-      />
+      {!embedded && (
+        <PageHeader
+          title={t.common.loginHistory}
+          description={t.admin.everySignInAttemptIncluding}
+        />
+      )}
+      <div className="flex justify-end">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={saving || rows.length === 0}
+          onClick={() => void exportCsv()}
+        >
+          <Download size={14} /> {saving ? t.admin.preparingDownload : t.common.exportCsv}
+        </Button>
+      </div>
       <FilterBar className="items-end">
         <Field label={t.common.from}>
           <Input

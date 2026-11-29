@@ -44,7 +44,12 @@ export default {
   invoicesQuotations: "Ankara na Nukuu za Bei",
   salesDiscounts: "Mauzo na Punguzo",
   title: "Mipangilio",
-  subtitle: "Taarifa za biashara, matawi, fedha, nyaraka, arifa na mipangilio ya mfumo.",
+  subtitle:
+    "Taarifa za biashara, watu na majukumu, matukio, kuingia, nakala za akiba na mipangilio ya mfumo.",
+  workspace: "Biashara",
+  peopleAccess: "Watu na ruhusa",
+  records: "Kumbukumbu",
+  safety: "Usalama",
   profileUpdated: "Wasifu umehifadhiwa",
   passwordChanged: "Nenosiri limebadilishwa",
   sessionSignedOut: "Kifaa kimetolewa",

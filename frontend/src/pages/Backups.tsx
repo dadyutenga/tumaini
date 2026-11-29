@@ -24,7 +24,7 @@ interface BackupsPayload {
   last_automatic_backup_at?: string | null;
 }
 
-export default function Backups() {
+export default function Backups({ embedded = false }: { embedded?: boolean }) {
   const { t } = useI18n();
   const { me } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
@@ -39,30 +39,55 @@ export default function Backups() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t.common.backups}
-        description={t.admin.automaticDailyBackupsAndOn}
-        actions={
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={refreshing}
-              onClick={async () => {
-                setRefreshing(true);
-                await query.refetch();
-                setRefreshing(false);
-              }}
-            >
-              <RefreshCw size={14} className={refreshing ? "animate-spin" : undefined} />{" "}
-              {t.admin.refresh}
-            </Button>
-            <Button size="sm" disabled={runNow.isPending} onClick={() => runNow.mutate(undefined)}>
-              <DatabaseBackup size={14} /> {t.admin.runBackupNow}
-            </Button>
-          </div>
-        }
-      />
+      {embedded ? (
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={refreshing}
+            onClick={async () => {
+              setRefreshing(true);
+              await query.refetch();
+              setRefreshing(false);
+            }}
+          >
+            <RefreshCw size={14} className={refreshing ? "animate-spin" : undefined} />{" "}
+            {t.admin.refresh}
+          </Button>
+          <Button size="sm" disabled={runNow.isPending} onClick={() => runNow.mutate(undefined)}>
+            <DatabaseBackup size={14} /> {t.admin.runBackupNow}
+          </Button>
+        </div>
+      ) : (
+        <PageHeader
+          title={t.common.backups}
+          description={t.admin.automaticDailyBackupsAndOn}
+          actions={
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={refreshing}
+                onClick={async () => {
+                  setRefreshing(true);
+                  await query.refetch();
+                  setRefreshing(false);
+                }}
+              >
+                <RefreshCw size={14} className={refreshing ? "animate-spin" : undefined} />{" "}
+                {t.admin.refresh}
+              </Button>
+              <Button
+                size="sm"
+                disabled={runNow.isPending}
+                onClick={() => runNow.mutate(undefined)}
+              >
+                <DatabaseBackup size={14} /> {t.admin.runBackupNow}
+              </Button>
+            </div>
+          }
+        />
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <SectionCard

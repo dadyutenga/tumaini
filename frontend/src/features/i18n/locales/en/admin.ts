@@ -193,4 +193,6 @@ export default {
   retireRole: 'Retire role "{name}"?',
   retiredRolesAreMarkedInactive:
     "Retired roles are marked inactive and can no longer be assigned. Reassign all users first.",
+  preparingDownload: "Preparing the download…",
+  downloadLimited: "The file has the first {count} rows. Narrow the dates for the rest.",
 };

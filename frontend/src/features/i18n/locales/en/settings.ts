@@ -42,7 +42,12 @@ export default {
   invoicesQuotations: "Invoices & Quotations",
   salesDiscounts: "Sales & Discounts",
   title: "Settings",
-  subtitle: "Business profile, branches, finance, documents, notifications and system options.",
+  subtitle:
+    "Business profile, people and roles, activity, sign-ins, backups and system options.",
+  workspace: "Business",
+  peopleAccess: "People and access",
+  records: "Records",
+  safety: "Safety",
   profileUpdated: "Profile updated",
   passwordChanged: "Password changed",
   sessionSignedOut: "Session signed out",

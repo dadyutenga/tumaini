@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Plus, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
   DataGrid,
   Field,
@@ -28,6 +29,12 @@ import {
 import { fetchFileBlob, session } from "@/lib/api";
 import type { Branch } from "@/types";
 import { statusLabel } from "@/features/i18n/status";
+import { PageLoader } from "@/components/shared/Display";
+
+const TeamPage = lazy(() => import("@/pages/Team"));
+const AuditPage = lazy(() => import("@/pages/Audit"));
+const LoginHistoryPage = lazy(() => import("@/pages/LoginHistory"));
+const BackupsPage = lazy(() => import("@/pages/Backups"));
 
 interface Business {
   name: string;
@@ -53,9 +60,10 @@ export default function Settings() {
   const { can } = useAuth();
   const { t } = useI18n();
   const qc = useQueryClient();
-  const business = useGet<Business>("/business");
-  const branches = useGet<Branch[]>("/branches");
-  const taxes = useGet<Tax[]>("/tax-rates");
+  const manage = can("settings.manage");
+  const business = useGet<Business>("/business", undefined, { enabled: manage });
+  const branches = useGet<Branch[]>("/branches", undefined, { enabled: manage });
+  const taxes = useGet<Tax[]>("/tax-rates", undefined, { enabled: manage });
   const [form, setForm] = useState<Business | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -137,7 +145,69 @@ export default function Settings() {
     }
   }
 
-  const manage = can("settings.manage");
+  const [params, setParams] = useSearchParams();
+  const sections = useMemo(
+    () =>
+      [
+        { id: "business", group: t.settings.workspace, label: t.common.business, show: manage },
+        {
+          id: "businesses",
+          group: t.settings.workspace,
+          label: t.business.businesses,
+          show: manage,
+        },
+        { id: "branches", group: t.settings.workspace, label: t.settings.locations, show: manage },
+        { id: "finance", group: t.settings.workspace, label: t.settings.financeTax, show: manage },
+        {
+          id: "documents",
+          group: t.settings.workspace,
+          label: t.common.documents,
+          show: manage,
+        },
+        {
+          id: "notifications",
+          group: t.settings.workspace,
+          label: t.common.notifications,
+          show: manage,
+        },
+        {
+          id: "system",
+          group: t.settings.workspace,
+          label: t.settings.systemPayroll,
+          show: manage,
+        },
+        {
+          id: "team",
+          group: t.settings.peopleAccess,
+          label: t.nav.routes["/team"],
+          show: can("security.user.manage"),
+        },
+        {
+          id: "audit",
+          group: t.settings.records,
+          label: t.nav.routes["/audit"],
+          show: can("security.audit.view"),
+        },
+        {
+          id: "logins",
+          group: t.settings.records,
+          label: t.nav.routes["/login-history"],
+          show: can("security.audit.view"),
+        },
+        {
+          id: "backups",
+          group: t.settings.safety,
+          label: t.nav.routes["/backups"],
+          show: can("security.backup.manage"),
+        },
+      ].filter((section) => section.show),
+    [can, manage, t],
+  );
+  const requested = params.get("section");
+  const active = sections.some((section) => section.id === requested)
+    ? requested!
+    : (sections[0]?.id ?? "business");
+  const openSection = (id: string) => setParams({ section: id }, { replace: true });
   const field = (k: keyof Business) => ({
     value: (form?.[k] as string | null) ?? "",
     disabled: !manage,
@@ -148,205 +218,254 @@ export default function Settings() {
   return (
     <div className="space-y-6">
       <PageHeader title={t.settings.title} description={t.settings.subtitle} />
-      <Tabs defaultValue="business">
-        <TabsList className="mb-4 flex flex-wrap">
-          <TabsTrigger value="business">{t.common.business}</TabsTrigger>
-          <TabsTrigger value="businesses">{t.business.businesses}</TabsTrigger>
-          <TabsTrigger value="branches">{t.settings.locations}</TabsTrigger>
-          <TabsTrigger value="finance">{t.settings.financeTax}</TabsTrigger>
-          <TabsTrigger value="documents">{t.common.documents}</TabsTrigger>
-          <TabsTrigger value="notifications">{t.common.notifications}</TabsTrigger>
-          <TabsTrigger value="system">{t.settings.systemPayroll}</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="business">
-          {form && (
-            <form
-              className="od-card max-w-2xl space-y-5 p-6"
-              onSubmit={(e) => {
-                e.preventDefault();
-                save.mutate(form);
-              }}
-            >
-              <div className="flex flex-wrap items-center gap-4 border-b border-[var(--od-border)] pb-5">
-                <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-[var(--od-border-strong)] bg-[var(--od-surface-subtle)]">
-                  {logoUrl ? (
-                    <img
-                      src={logoUrl}
-                      alt={t.settings.businessLogo}
-                      className="h-full w-full object-contain"
-                    />
-                  ) : (
-                    <span className="od-mono text-xs font-bold text-[var(--od-ink-muted)]">
-                      {t.settings.logo}
-                    </span>
+      <Tabs
+        value={active}
+        onValueChange={openSection}
+        className="lg:grid lg:grid-cols-[220px_1fr] lg:items-start lg:gap-6"
+      >
+        <nav aria-label={t.settings.title} className="mb-4 lg:sticky lg:top-20 lg:mb-0">
+          <ul className="space-y-0.5">
+            {sections.map((section, index) => {
+              const showGroup = index === 0 || sections[index - 1]?.group !== section.group;
+              const on = section.id === active;
+              return (
+                <li key={section.id}>
+                  {showGroup && (
+                    <p className="px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--od-ink-muted)] first:pt-0">
+                      {section.group}
+                    </p>
                   )}
-                </div>
-                <div className="space-y-1">
-                  <p className="od-card-title text-[var(--od-ink)]">{t.settings.businessLogo2}</p>
-                  <p className="od-caption">{t.settings.appearsOnPrintedInvoicesQuotations}</p>
-                  {manage && (
-                    <label className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--od-border-strong)] bg-[var(--od-surface)] px-3 py-1.5 text-xs font-medium text-[var(--od-ink)] transition hover:bg-[var(--od-surface-subtle)]">
-                      <Upload size={13} />
-                      <span>{uploadingLogo ? t.common.uploading : t.settings.uploadLogo}</span>
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="hidden"
-                        disabled={uploadingLogo}
-                        onChange={(e) => {
-                          void onLogoPicked(e.target.files?.[0]);
-                          e.target.value = "";
-                        }}
+                  <button
+                    type="button"
+                    onClick={() => openSection(section.id)}
+                    aria-current={on ? "page" : undefined}
+                    className={
+                      on
+                        ? "flex w-full rounded-[var(--od-app-radius,10px)] bg-[var(--od-surface)] px-2.5 py-1.5 text-left text-[13px] font-semibold text-[var(--od-ink)] shadow-[0_0_0_1px_var(--od-border-strong)]"
+                        : "flex w-full rounded-[var(--od-app-radius,10px)] px-2.5 py-1.5 text-left text-[13px] font-medium text-[var(--od-ink-secondary)] hover:bg-[var(--od-surface-subtle)] hover:text-[var(--od-ink)]"
+                    }
+                  >
+                    {section.label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+        <div className="min-w-0">
+          <TabsContent value="business">
+            {form && (
+              <form
+                className="od-card max-w-2xl space-y-5 p-6"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  save.mutate(form);
+                }}
+              >
+                <div className="flex flex-wrap items-center gap-4 border-b border-[var(--od-border)] pb-5">
+                  <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-[var(--od-border-strong)] bg-[var(--od-surface-subtle)]">
+                    {logoUrl ? (
+                      <img
+                        src={logoUrl}
+                        alt={t.settings.businessLogo}
+                        className="h-full w-full object-contain"
                       />
-                    </label>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid gap-3.5 sm:grid-cols-2">
-                <Field label={t.common.businessName} className="sm:col-span-2">
-                  <Input required {...field("name")} />
-                </Field>
-                <Field label={t.settings.legalName}>
-                  <Input {...field("legal_name")} />
-                </Field>
-                <Field label={t.settings.registrationNumberBrela}>
-                  <Input className="od-mono" {...field("reg_number")} />
-                </Field>
-                <Field label={t.settings.taxNumberTinVrn}>
-                  <Input className="od-mono" {...field("tax_number")} />
-                </Field>
-                <Field label={t.common.phone}>
-                  <Input {...field("phone")} />
-                </Field>
-                <Field label={t.common.email}>
-                  <Input type="email" {...field("email")} />
-                </Field>
-                <Field label={t.common.address} className="sm:col-span-2">
-                  <Input {...field("address")} />
-                </Field>
-                <Field label={t.settings.currency}>
-                  <Input className="od-mono" {...field("currency")} disabled />
-                </Field>
-                <Field label={t.settings.timeZone}>
-                  <Input className="od-mono" {...field("timezone")} disabled />
-                </Field>
-              </div>
-              {manage && (
-                <div className="border-t border-[var(--od-border)] pt-4">
-                  <Button type="submit" disabled={save.isPending}>
-                    {save.isPending ? t.common.saving : t.settings.saveChanges}
-                  </Button>
-                </div>
-              )}
-            </form>
-          )}
-        </TabsContent>
-
-        <TabsContent value="businesses">
-          <BusinessUnitsPanel profile={business.data} />
-        </TabsContent>
-
-        <TabsContent value="branches" className="space-y-4">
-          {manage && (
-            <FilterBar className="justify-end">
-              <Button onClick={() => setBranch({ name: "", kind: "shop", address: "", phone: "" })}>
-                <Plus size={16} /> {t.settings.newLocation}
-              </Button>
-            </FilterBar>
-          )}
-          <DataGrid
-            rows={branches.data}
-            loading={branches.isLoading}
-            rowKey={(b) => b.id}
-            columns={[
-              {
-                header: t.common.location,
-                cell: (b) => (
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-[var(--od-ink)]">{b.name}</span>
-                    {b.is_main && <Badge variant="secondary">{t.settings.main}</Badge>}
+                    ) : (
+                      <span className="od-mono text-xs font-bold text-[var(--od-ink-muted)]">
+                        {t.settings.logo}
+                      </span>
+                    )}
                   </div>
-                ),
-              },
-              {
-                header: t.common.type,
-                cell: (b) => (
-                  <Badge variant="outline" className="capitalize">
-                    {b.kind ? statusLabel(t, b.kind) : t.settings.shop}
-                  </Badge>
-                ),
-              },
-              { header: t.common.address, cell: (b) => b.address ?? "-" },
-              {
-                header: t.common.phone,
-                cell: (b) => <span className="od-mono text-xs">{b.phone ?? "-"}</span>,
-              },
-              {
-                header: t.common.status,
-                cell: (b) => <StatusBadge value={b.is_active ? "active" : "inactive"} />,
-              },
-            ]}
-          />
-        </TabsContent>
+                  <div className="space-y-1">
+                    <p className="od-card-title text-[var(--od-ink)]">{t.settings.businessLogo2}</p>
+                    <p className="od-caption">{t.settings.appearsOnPrintedInvoicesQuotations}</p>
+                    {manage && (
+                      <label className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--od-border-strong)] bg-[var(--od-surface)] px-3 py-1.5 text-xs font-medium text-[var(--od-ink)] transition hover:bg-[var(--od-surface-subtle)]">
+                        <Upload size={13} />
+                        <span>{uploadingLogo ? t.common.uploading : t.settings.uploadLogo}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          disabled={uploadingLogo}
+                          onChange={(e) => {
+                            void onLogoPicked(e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </div>
 
-        <TabsContent value="finance" className="max-w-4xl space-y-6">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="od-section-title">{t.settings.taxRates}</h3>
-              {can("settings.manage") && (
-                <Button size="sm" onClick={() => setTax({ name: "", rate: "" })}>
-                  <Plus size={15} /> {t.settings.newTaxRate}
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <Field label={t.common.businessName} className="sm:col-span-2">
+                    <Input required {...field("name")} />
+                  </Field>
+                  <Field label={t.settings.legalName}>
+                    <Input {...field("legal_name")} />
+                  </Field>
+                  <Field label={t.settings.registrationNumberBrela}>
+                    <Input className="od-mono" {...field("reg_number")} />
+                  </Field>
+                  <Field label={t.settings.taxNumberTinVrn}>
+                    <Input className="od-mono" {...field("tax_number")} />
+                  </Field>
+                  <Field label={t.common.phone}>
+                    <Input {...field("phone")} />
+                  </Field>
+                  <Field label={t.common.email}>
+                    <Input type="email" {...field("email")} />
+                  </Field>
+                  <Field label={t.common.address} className="sm:col-span-2">
+                    <Input {...field("address")} />
+                  </Field>
+                  <Field label={t.settings.currency}>
+                    <Input className="od-mono" {...field("currency")} disabled />
+                  </Field>
+                  <Field label={t.settings.timeZone}>
+                    <Input className="od-mono" {...field("timezone")} disabled />
+                  </Field>
+                </div>
+                {manage && (
+                  <div className="border-t border-[var(--od-border)] pt-4">
+                    <Button type="submit" disabled={save.isPending}>
+                      {save.isPending ? t.common.saving : t.settings.saveChanges}
+                    </Button>
+                  </div>
+                )}
+              </form>
+            )}
+          </TabsContent>
+
+          <TabsContent value="businesses">
+            <BusinessUnitsPanel profile={business.data} />
+          </TabsContent>
+
+          <TabsContent value="branches" className="space-y-4">
+            {manage && (
+              <FilterBar className="justify-end">
+                <Button
+                  onClick={() => setBranch({ name: "", kind: "shop", address: "", phone: "" })}
+                >
+                  <Plus size={16} /> {t.settings.newLocation}
                 </Button>
-              )}
-            </div>
+              </FilterBar>
+            )}
             <DataGrid
-              rows={taxes.data}
-              loading={taxes.isLoading}
-              rowKey={(tx) => tx.id}
+              rows={branches.data}
+              loading={branches.isLoading}
+              rowKey={(b) => b.id}
               columns={[
                 {
-                  header: t.common.name2,
-                  cell: (tx) => <span className="font-medium text-[var(--od-ink)]">{tx.name}</span>,
+                  header: t.common.location,
+                  cell: (b) => (
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-[var(--od-ink)]">{b.name}</span>
+                      {b.is_main && <Badge variant="secondary">{t.settings.main}</Badge>}
+                    </div>
+                  ),
                 },
                 {
-                  header: t.settings.rate,
-                  align: "right",
-                  cell: (tx) => <span className="od-tabular font-medium">{tx.rate}%</span>,
+                  header: t.common.type,
+                  cell: (b) => (
+                    <Badge variant="outline" className="capitalize">
+                      {b.kind ? statusLabel(t, b.kind) : t.settings.shop}
+                    </Badge>
+                  ),
                 },
+                { header: t.common.address, cell: (b) => b.address ?? "-" },
                 {
-                  header: t.settings.defaultText,
-                  cell: (tx) =>
-                    tx.is_default ? (
-                      <Badge variant="secondary">{t.settings.defaultText}</Badge>
-                    ) : (
-                      ""
-                    ),
+                  header: t.common.phone,
+                  cell: (b) => <span className="od-mono text-xs">{b.phone ?? "-"}</span>,
                 },
                 {
                   header: t.common.status,
-                  cell: (tx) => <StatusBadge value={tx.is_active ? "active" : "inactive"} />,
+                  cell: (b) => <StatusBadge value={b.is_active ? "active" : "inactive"} />,
                 },
               ]}
             />
-          </div>
+          </TabsContent>
 
-          <PaymentMethodsPanel />
-          <SettingsGroups groups={["tax", "currency", "sales"]} />
-        </TabsContent>
+          <TabsContent value="finance" className="max-w-4xl space-y-6">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="od-section-title">{t.settings.taxRates}</h3>
+                {can("settings.manage") && (
+                  <Button size="sm" onClick={() => setTax({ name: "", rate: "" })}>
+                    <Plus size={15} /> {t.settings.newTaxRate}
+                  </Button>
+                )}
+              </div>
+              <DataGrid
+                rows={taxes.data}
+                loading={taxes.isLoading}
+                rowKey={(tx) => tx.id}
+                columns={[
+                  {
+                    header: t.common.name2,
+                    cell: (tx) => (
+                      <span className="font-medium text-[var(--od-ink)]">{tx.name}</span>
+                    ),
+                  },
+                  {
+                    header: t.settings.rate,
+                    align: "right",
+                    cell: (tx) => <span className="od-tabular font-medium">{tx.rate}%</span>,
+                  },
+                  {
+                    header: t.settings.defaultText,
+                    cell: (tx) =>
+                      tx.is_default ? (
+                        <Badge variant="secondary">{t.settings.defaultText}</Badge>
+                      ) : (
+                        ""
+                      ),
+                  },
+                  {
+                    header: t.common.status,
+                    cell: (tx) => <StatusBadge value={tx.is_active ? "active" : "inactive"} />,
+                  },
+                ]}
+              />
+            </div>
 
-        <TabsContent value="documents">
-          <DocumentsSettingsPanel businessName={form?.name ?? ""} />
-        </TabsContent>
+            <PaymentMethodsPanel />
+            <SettingsGroups groups={["tax", "currency", "sales"]} />
+          </TabsContent>
 
-        <TabsContent value="notifications">
-          <NotificationsSettingsPanel />
-        </TabsContent>
+          <TabsContent value="documents">
+            <DocumentsSettingsPanel businessName={form?.name ?? ""} />
+          </TabsContent>
 
-        <TabsContent value="system">
-          <SettingsGroups groups={["system", "payroll"]} />
-        </TabsContent>
+          <TabsContent value="notifications">
+            <NotificationsSettingsPanel />
+          </TabsContent>
+
+          <TabsContent value="system">
+            <SettingsGroups groups={["system", "payroll"]} />
+          </TabsContent>
+          <TabsContent value="team">
+            <Suspense fallback={<PageLoader />}>
+              <TeamPage embedded />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="audit">
+            <Suspense fallback={<PageLoader />}>
+              <AuditPage embedded />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="logins">
+            <Suspense fallback={<PageLoader />}>
+              <LoginHistoryPage embedded />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="backups">
+            <Suspense fallback={<PageLoader />}>
+              <BackupsPage embedded />
+            </Suspense>
+          </TabsContent>
+        </div>
       </Tabs>
 
       <FormDialog

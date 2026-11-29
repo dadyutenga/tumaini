@@ -199,4 +199,6 @@ export default {
   retireRole: 'Staafisha jukumu "{name}"?',
   retiredRolesAreMarkedInactive:
     "Majukumu yaliyostaafishwa yanawekwa hayatumiki na hayawezi kupewa mtu. Kwanza wapange upya watumiaji wote.",
+  preparingDownload: "Inaandaa faili…",
+  downloadLimited: "Faili ina safu {count} za kwanza. Punguza tarehe kupata zilizobaki.",
 } satisfies Translations["admin"];
