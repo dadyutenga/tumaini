@@ -92,6 +92,18 @@ func TestUpgradeToOneBusiness(t *testing.T) {
 		if !kept || strings.HasPrefix(table, "audit.") {
 			continue
 		}
+		if table == "app.role_permissions" {
+			// The Admin role no longer holds every permission. Manager, Staff and custom roles stay.
+			var adminNow int
+			require.NoError(t, db.QueryRow(ctx, `
+				SELECT count(*) FROM app.role_permissions rp
+				JOIN app.roles r ON r.id = rp.role_id
+				WHERE r.code = 'admin' AND r.is_system`).Scan(&adminNow))
+			require.Equal(t, 24, adminNow, "admin keeps only its duties")
+			require.Equal(t, n-counts["app.permissions"]+adminNow, now, "rows in %s", table)
+			compared++
+			continue
+		}
 		require.Equal(t, n, now, "rows in %s", table)
 		compared++
 	}

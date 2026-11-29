@@ -93,7 +93,7 @@ describe("ProtectedRoute", () => {
     expect(await screen.findByText("Denied")).toBeInTheDocument();
   });
 
-  it("lets the owner through every permission check", async () => {
+  it("does not let an admin through a permission the role was not given", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
@@ -101,7 +101,7 @@ describe("ProtectedRoute", () => {
       ),
     );
     mount("security.user.manage");
-    expect(await screen.findByText("Private")).toBeInTheDocument();
+    expect(await screen.findByText("Denied")).toBeInTheDocument();
   });
 
   it("exposes BMS permissions, canAny(), and authority limits from /me", async () => {
