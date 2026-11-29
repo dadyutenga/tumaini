@@ -1,5 +1,4 @@
 import { lazy, type ComponentType } from "react";
-import { Navigate } from "react-router-dom";
 import {
   BadgeCheck,
   Banknote,
@@ -473,7 +472,7 @@ export const routes: AppRoute[] = [
     path: "/team",
     label: "Team and roles",
     icon: UserCog,
-    component: () => <Navigate to="/settings?section=team" replace />,
+    component: lazy(() => import("@/pages/Team")),
     navigation: false,
     permission: ["security.user.manage"],
   },
@@ -481,7 +480,7 @@ export const routes: AppRoute[] = [
     path: "/audit",
     label: "Activity log",
     icon: ScrollText,
-    component: () => <Navigate to="/settings?section=audit" replace />,
+    component: lazy(() => import("@/pages/Audit")),
     navigation: false,
     permission: ["security.audit.view"],
   },
@@ -489,7 +488,7 @@ export const routes: AppRoute[] = [
     path: "/login-history",
     label: "Login history",
     icon: History,
-    component: () => <Navigate to="/settings?section=logins" replace />,
+    component: lazy(() => import("@/pages/LoginHistory")),
     navigation: false,
     permission: ["security.audit.view"],
   },
@@ -497,7 +496,7 @@ export const routes: AppRoute[] = [
     path: "/backups",
     label: "Backups",
     icon: DatabaseBackup,
-    component: () => <Navigate to="/settings?section=backups" replace />,
+    component: lazy(() => import("@/pages/Backups")),
     navigation: false,
     permission: ["security.backup.manage"],
   },
