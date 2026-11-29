@@ -1,6 +1,41 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowUpRight, BarChart3, ChevronRight, Download, Printer } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  Archive,
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  BadgeDollarSign,
+  Banknote,
+  BarChart3,
+  Boxes,
+  Briefcase,
+  Building2,
+  CreditCard,
+  Download,
+  FolderKanban,
+  HandCoins,
+  Landmark,
+  LayoutGrid,
+  LineChart,
+  MapPin,
+  Minus,
+  Package,
+  PenTool,
+  Percent,
+  PieChart,
+  Printer,
+  Receipt,
+  Scale,
+  ShoppingBag,
+  Truck,
+  User,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -333,6 +368,125 @@ function cell(key: string, value: unknown) {
     if (moneyKey.test(key) && !/margin|pct|percent/i.test(key)) return formatMoney(text);
   }
   return text;
+}
+
+const REPORT_ICON: Record<string, LucideIcon> = {
+  "/reports/sales/summary": LineChart,
+  "/reports/sales/by-product": Package,
+  "/reports/sales/by-category": LayoutGrid,
+  "/reports/sales/by-cashier": User,
+  "/reports/sales/by-customer": Users,
+  "/reports/sales/by-payment-method": CreditCard,
+  "/reports/profit-loss": PieChart,
+  "/reports/cash-flow": ArrowLeftRight,
+  "/reports/balance-sheet": Scale,
+  "/reports/tax": Percent,
+  "/reports/projects": FolderKanban,
+  "/reports/design-jobs": PenTool,
+  "/reports/expenses": Receipt,
+  "/reports/inventory/on-hand": Boxes,
+  "/reports/inventory/valuation": BadgeDollarSign,
+  "/reports/inventory/movements": Activity,
+  "/reports/inventory/low-stock": AlertTriangle,
+  "/reports/inventory/dead-stock": Archive,
+  "/reports/inventory/losses": Minus,
+  "/reports/purchases": Truck,
+  "/reports/customer-debt": HandCoins,
+  "/reports/supplier-debt": Building2,
+  "/reports/payroll/summary": Banknote,
+  "/reports/payroll/deductions": Minus,
+  "/reports/payroll/loans": Landmark,
+  "/reports/staff-performance": Activity,
+  "/reports/branches": MapPin,
+};
+
+function groupLook(group: string, t: Translations) {
+  if (group === t.common.sales)
+    return {
+      purpose: t.reports.purposeSales,
+      tone: "var(--od-series-2)",
+      Icon: ShoppingBag,
+      bars: [5, 8, 6, 10, 9, 13, 11, 15],
+    };
+  if (group === t.reports.groupProfitLoss)
+    return {
+      purpose: t.reports.purposeProfit,
+      tone: "var(--od-series-1)",
+      Icon: PieChart,
+      bars: [9, 7, 11, 8, 12, 10, 14],
+    };
+  if (group === t.reports.cashFlowFinance)
+    return {
+      purpose: t.reports.purposeCash,
+      tone: "var(--od-series-5)",
+      Icon: Wallet,
+      bars: [6, 9, 8, 7, 11, 10, 13, 12],
+    };
+  if (group === t.common.expenses)
+    return {
+      purpose: t.reports.purposeExpenses,
+      tone: "var(--od-series-4)",
+      Icon: Receipt,
+      bars: [4, 6, 8, 7, 10, 9, 12],
+    };
+  if (group === t.common.stock)
+    return {
+      purpose: t.reports.purposeStock,
+      tone: "var(--od-series-8)",
+      Icon: Boxes,
+      bars: [14, 13, 11, 10, 8, 7, 6, 5],
+    };
+  if (group === t.common.debts)
+    return {
+      purpose: t.reports.purposeDebts,
+      tone: "var(--od-series-3)",
+      Icon: HandCoins,
+      bars: [12, 10, 11, 8, 9, 6, 7],
+    };
+  if (group === t.reports.groupProjects)
+    return {
+      purpose: t.reports.purposeProjects,
+      tone: "var(--od-series-6)",
+      Icon: Briefcase,
+      bars: [3, 6, 5, 9, 8, 12, 10],
+    };
+  if (group === t.reports.groupStaff)
+    return {
+      purpose: t.reports.purposeStaff,
+      tone: "var(--od-series-7)",
+      Icon: Users,
+      bars: [4, 7, 6, 9, 8, 11, 13],
+    };
+  return {
+    purpose: "",
+    tone: "var(--od-accent)",
+    Icon: BarChart3,
+    bars: [6, 8, 7, 10, 9],
+  };
+}
+
+function GroupSpark({ bars, tone }: { bars: number[]; tone: string }) {
+  const max = Math.max(...bars, 1);
+  const w = bars.length * 14;
+  return (
+    <svg viewBox={`0 0 ${w} 36`} className="h-9 w-full" aria-hidden>
+      {bars.map((bar, i) => {
+        const h = Math.max(4, (bar / max) * 32);
+        return (
+          <rect
+            key={i}
+            x={i * 14 + 2}
+            y={34 - h}
+            width={8}
+            height={h}
+            rx={2}
+            fill={tone}
+            opacity={0.35 + (i / bars.length) * 0.55}
+          />
+        );
+      })}
+    </svg>
+  );
 }
 
 function Briefing({ onOpen, canBrief }: { onOpen: (path: string) => void; canBrief: boolean }) {
@@ -681,58 +835,64 @@ export default function Reports() {
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {groups.map((g) => {
               const items = available.filter((r) => r.group === g);
-              const purpose =
-                g === t.common.sales
-                  ? t.reports.purposeSales
-                  : g === t.reports.groupProfitLoss
-                    ? t.reports.purposeProfit
-                    : g === t.reports.cashFlowFinance
-                      ? t.reports.purposeCash
-                      : g === t.common.expenses
-                        ? t.reports.purposeExpenses
-                        : g === t.common.stock
-                          ? t.reports.purposeStock
-                          : g === t.common.debts
-                            ? t.reports.purposeDebts
-                            : g === t.reports.groupProjects
-                              ? t.reports.purposeProjects
-                              : g === t.reports.groupStaff
-                                ? t.reports.purposeStaff
-                                : "";
+              const look = groupLook(g, t);
+              const Mark = look.Icon;
               return (
-                <section key={g} className="od-card p-5">
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <h3 className="od-card-title flex items-center gap-2 text-[var(--od-ink)]">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--od-border)] bg-[var(--od-surface-subtle)] text-[var(--od-ink-secondary)]">
-                        <BarChart3 size={14} />
-                      </span>
-                      {g}
-                    </h3>
-                    <Badge variant="secondary" className="od-tabular text-[11px]">
-                      {items.length}
-                    </Badge>
-                  </div>
-                  {purpose && (
-                    <p className="mb-3 pl-9 text-[12px] leading-snug text-[var(--od-ink-muted)]">
-                      {purpose}
-                    </p>
-                  )}
-                  <ul className="space-y-0.5">
-                    {items.map((r) => (
-                      <li key={r.path}>
-                        <button
-                          type="button"
-                          onClick={() => openReport(r.path)}
-                          className="group flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-[var(--od-ink-secondary)] transition hover:bg-[var(--od-surface-subtle)] hover:text-[var(--od-ink)]"
+                <section key={g} className="od-card overflow-hidden">
+                  <div
+                    className="border-b border-[var(--od-border)] px-4 pb-3 pt-4"
+                    style={{
+                      background: `linear-gradient(180deg, color-mix(in srgb, ${look.tone} 14%, transparent), transparent)`,
+                    }}
+                  >
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <h3 className="od-card-title flex items-center gap-2 text-[var(--od-ink)]">
+                        <span
+                          className="grid h-8 w-8 place-items-center rounded-lg text-[var(--od-ink)]"
+                          style={{
+                            background: `color-mix(in srgb, ${look.tone} 22%, var(--od-surface))`,
+                            color: look.tone,
+                          }}
                         >
-                          <span>{r.label}</span>
-                          <ChevronRight
-                            size={14}
-                            className="text-[var(--od-ink-muted)] opacity-0 transition group-hover:opacity-100"
-                          />
-                        </button>
-                      </li>
-                    ))}
+                          <Mark size={16} />
+                        </span>
+                        {g}
+                      </h3>
+                      <Badge variant="secondary" className="od-tabular text-[11px]">
+                        {items.length}
+                      </Badge>
+                    </div>
+                    {look.purpose && (
+                      <p className="mb-2 text-[12px] leading-snug text-[var(--od-ink-muted)]">
+                        {look.purpose}
+                      </p>
+                    )}
+                    <GroupSpark bars={look.bars} tone={look.tone} />
+                  </div>
+                  <ul className="grid gap-1 p-3 sm:grid-cols-2">
+                    {items.map((r) => {
+                      const Icon = REPORT_ICON[r.path] ?? BarChart3;
+                      return (
+                        <li key={r.path}>
+                          <button
+                            type="button"
+                            onClick={() => openReport(r.path)}
+                            className="flex h-full w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] text-[var(--od-ink)] transition hover:bg-[var(--od-surface-subtle)]"
+                          >
+                            <span
+                              className="grid h-7 w-7 shrink-0 place-items-center rounded-md"
+                              style={{
+                                background: `color-mix(in srgb, ${look.tone} 16%, var(--od-surface-subtle))`,
+                                color: look.tone,
+                              }}
+                            >
+                              <Icon size={14} />
+                            </span>
+                            <span className="min-w-0 truncate">{r.label}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </section>
               );
