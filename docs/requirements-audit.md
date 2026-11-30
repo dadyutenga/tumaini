@@ -18,10 +18,10 @@ Legend: ✅ done · 🟡 partial · ❌ missing · ➖ not applicable · ? not c
   - Retry buttons (C-12);
   - required-field stars (G-06);
   - sending payslips by WhatsApp (H-08).
-- **Decisions for the owner:**
-  - The Admin no longer has Point of sale (owner decision, 30 November), while V-02 lists POS for the Admin.
-  - Four compliance tables from the old design are still in the database (X-05).
-  - An optional email (SMTP) setting exists, which section 5.3 lists as extra.
+- **Owner decisions (30 November):**
+  - The Admin does not need Point of sale. This differs from V-02 by choice.
+  - The unused compliance tables (X-05) are removed in migration 390.
+- **Still open:** an optional email (SMTP) setting exists, which section 5.3 lists as extra.
 
 ## Offline POS review (C-13, P-14)
 
@@ -98,7 +98,7 @@ It also had these gaps:
 | ID | Status | Notes |
 |---|---|---|
 | R-01 to R-06 | ✅ | Role grants (migrations 360 to 371), per-user overrides, roles grid; `role_access_test`, `rbac_authorization_test` |
-| V-01 to V-21 | ✅ | With one change: **V-02** lists POS for the Admin, but the owner took POS off the Admin on 30 November (`371_admin_no_pos`) |
+| V-01 to V-21 | ✅ | With one change: **V-02** lists POS for the Admin, but the owner decided on 30 November that the Admin does not need it (`371_admin_no_pos`) |
 | A-01 to A-08 | ✅ | Approval kinds for discount, refund, price change, expense, void and day reopen; limits in Settings; audit entries |
 | B-01 to B-06 | ✅ | Business A/B on records and reports, enforced by the server (`business_division_test`) |
 | (owner request) | ✅ | The Admin role cannot be given to another account (30 November) |
@@ -138,7 +138,7 @@ It also had these gaps:
 | X-01 multi-tenant | Remove | ✅ removed (`340_remove_multitenancy`) |
 | X-02 public sign-up | Replace | ✅ one-time setup |
 | X-03, X-04 MFA, API keys | Remove | ✅ removed (`341_remove_mfa_api_keys`) |
-| X-05 access reviews, privacy requests, legal holds, retention | Remove | 🟡 Still in the database, unused by any code. The retention periods were recorded (`320_retention_decisions`). **Removing them needs a migration that deletes tables: owner to decide** |
+| X-05 access reviews, privacy requests, legal holds, retention | Remove | ✅ Removed by `390_remove_compliance_extras` (owner decision, 30 November). The five-year retention of the audit log and login history is recorded in `docs/backup-and-dr.md` |
 | X-06 audit seals | Keep | ✅ |
 | X-07 statutory payroll | Keep, optional | ? whether it is off by default was not checked |
 | X-08 branches | Keep | ✅ |
@@ -154,5 +154,3 @@ It also had these gaps:
 | 4 | G-06 | Mark every required field with a star | P0 |
 | 5 | H-08 | Send a payslip by WhatsApp | P0 |
 | 6 | C-13 | Numbered receipts while offline: register devices and use receipt-number blocks | P1 |
-| 7 | X-05 | Decide whether to drop the unused compliance tables | P1 |
-| 8 | V-02 | Confirm the Admin should not have Point of sale | P1 |
