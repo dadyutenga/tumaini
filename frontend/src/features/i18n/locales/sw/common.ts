@@ -380,7 +380,6 @@ export default {
   deduction: "Makato",
   basePay: "Mshahara wa msingi",
   dismiss: "Ondoa",
-  newEmployee: "Mfanyakazi mpya",
   grantAccess: "Toa ruhusa",
   role2: "Jukumu *",
   defaultLocation: "Eneo la kawaida",

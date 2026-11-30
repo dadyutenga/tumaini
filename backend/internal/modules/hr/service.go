@@ -69,6 +69,10 @@ type EmployeeIn struct {
 	Status                string           `json:"status" validate:"omitempty,oneof=active suspended"`
 	// BusinessUnit ("A" or "B") is where the person's pay is posted; empty keeps or defaults it.
 	BusinessUnit string `json:"business_unit" validate:"omitempty,oneof=A B"`
+	// Login, on create only, also gives the person a sign-in in the same transaction (it needs
+	// security.user.manage). A refused login leaves no employee behind. Without its own phone or
+	// email the login uses the employee's.
+	Login *UserIn `json:"login"`
 }
 
 const employeeCols = `e.id, e.employee_no, e.full_name::text AS name, e.phone::text AS phone, e.email::text AS email,
@@ -263,7 +267,17 @@ func (s *Service) CreateEmployee(ctx context.Context, p *auth.Principal, in Empl
 	if pos == "" {
 		pos = "Staff"
 	}
+	var loginHash string
+	if in.Login != nil {
+		if !p.Has("security.user.manage") {
+			return nil, httpx.Forbidden("permission_denied", "You cannot give people a sign-in")
+		}
+		if loginHash, err = s.hashLoginPassword(in.Login.Password); err != nil {
+			return nil, err
+		}
+	}
 	var out map[string]any
+	var login map[string]any
 	err = s.DB.InActorTx(ctx, p.Actor(), func(ctx context.Context, tx pgx.Tx) error {
 		if loc != nil {
 			var ok bool
@@ -301,13 +315,22 @@ func (s *Service) CreateEmployee(ctx context.Context, p *auth.Principal, in Empl
 		if err := s.Audit.Record(ctx, tx, p, "employee.created", "employees", id, nil, map[string]any{"employee_no": number, "name": in.Name}); err != nil {
 			return err
 		}
+		if in.Login != nil {
+			if login, err = s.createLogin(ctx, tx, p, id, *in.Login, loginHash); err != nil {
+				return err
+			}
+		}
 		out, err = s.loadEmployee(ctx, tx, p, id)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return stripSalary(p, out), nil
+	out = stripSalary(p, out)
+	if login != nil {
+		out["login"] = login
+	}
+	return out, nil
 }
 
 func deref(s *string) string {
@@ -466,92 +489,107 @@ type UserIn struct {
 
 // CreateLogin creates an iam.users account and app.memberships seat linked to the employee.
 func (s *Service) CreateLogin(ctx context.Context, p *auth.Principal, id uuid.UUID, in UserIn) (map[string]any, error) {
-	if err := auth.PasswordOK(in.Password); err != nil {
-		return nil, httpx.BadRequest("weak_password", err.Error())
-	}
-	hash, err := auth.HashPassword(in.Password, s.Hash)
+	hash, err := s.hashLoginPassword(in.Password)
 	if err != nil {
 		return nil, err
 	}
 	var out map[string]any
 	err = s.DB.InActorTx(ctx, p.Actor(), func(ctx context.Context, tx pgx.Tx) error {
-		emp, err := s.loadEmployee(ctx, tx, p, id)
-		if err != nil {
-			return err
-		}
-		if emp["status"] == "terminated" || emp["status"] == "suspended" {
-			return httpx.Conflict("invalid_status", "A suspended or terminated employee cannot get a login")
-		}
-		if emp["membership_id"] != nil {
-			return httpx.Conflict("duplicate", "This employee already has a login")
-		}
-		name := strings.TrimSpace(in.Name)
-		if name == "" {
-			name = asString(emp["name"])
-		}
-		rawPhone := strings.TrimSpace(in.Phone)
-		email := strings.TrimSpace(in.Email)
-		if rawPhone == "" && email == "" {
-			rawPhone = asString(emp["phone"])
-			email = asString(emp["email"])
-		}
-		if rawPhone == "" && email == "" {
-			return httpx.BadRequest("invalid_body", "A phone or email is required to log in")
-		}
-		ph, err := phone.Optional(rawPhone)
-		if err != nil {
-			return httpx.BadRequest("invalid_phone", err.Error())
-		}
-		if err := identity.GuardAssignRole(ctx, tx, p, in.RoleID); err != nil {
-			return err
-		}
-		var loc *uuid.UUID
-		if len(in.BranchIDs) > 0 {
-			l := in.BranchIDs[0]
-			loc = &l
-		} else if b, err := uuid.Parse(asString(emp["branch_id"])); err == nil {
-			loc = &b
-		} else {
-			_ = tx.QueryRow(ctx, "SELECT id FROM app.locations WHERE is_default").Scan(&loc)
-		}
-		lang := in.Language
-		if lang == "" {
-			lang = "en"
-		}
-		var userID uuid.UUID
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO iam.users (full_name, email, phone, preferred_locale)
-			VALUES ($1, NULLIF($2,'')::app.email, NULLIF($3,'')::app.phone_e164, $4) RETURNING id`,
-			name, email, ph, lang).Scan(&userID); err != nil {
-			if db.IsUnique(err) {
-				return httpx.Conflict("duplicate", "That phone or email is already in use")
-			}
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO iam.user_credentials (user_id, password_hash, must_change_password) VALUES ($1,$2,true)`, userID, hash); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO iam.password_history (user_id, password_hash) VALUES ($1,$2)`, userID, hash); err != nil {
-			return err
-		}
-		var membershipID uuid.UUID
-		if err := tx.QueryRow(ctx, "\n\t\t\tINSERT INTO app.memberships (user_id, default_location_id, status)\n\t\t\tVALUES ($1, $2, 'active') RETURNING id", userID, loc).Scan(&membershipID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "INSERT INTO app.membership_roles (membership_id, role_id) VALUES ($1, $2)", membershipID, in.RoleID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "UPDATE app.employees SET membership_id = $2 WHERE id = $1", id, membershipID); err != nil {
-			return err
-		}
-		if err := identity.AssignEmployeeLogin(ctx, tx, p, membershipID, in.RoleID, id, identity.UserInput{
-			BusinessUnits: in.BusinessUnits, PrimaryUnit: in.PrimaryUnit, Locations: in.Locations, BranchIDs: in.BranchIDs}); err != nil {
-			return err
-		}
-		out = map[string]any{"id": userID, "membership_id": membershipID, "employee_id": id, "name": name, "phone": ph, "email": email, "role_id": in.RoleID}
-		return s.Audit.Record(ctx, tx, p, "user.created", "memberships", membershipID, nil, map[string]any{"name": name, "role_id": in.RoleID, "employee_id": id})
+		out, err = s.createLogin(ctx, tx, p, id, in, hash)
+		return err
 	})
 	return out, err
+}
+
+// hashLoginPassword checks a new sign-in's temporary password and hashes it. Hashing is slow, so
+// it runs before any transaction opens.
+func (s *Service) hashLoginPassword(password string) (string, error) {
+	if err := auth.PasswordOK(password); err != nil {
+		return "", httpx.BadRequest("weak_password", err.Error())
+	}
+	return auth.HashPassword(password, s.Hash)
+}
+
+// createLogin gives employee id a sign-in inside the caller's transaction.
+func (s *Service) createLogin(ctx context.Context, tx pgx.Tx, p *auth.Principal, id uuid.UUID, in UserIn, hash string) (map[string]any, error) {
+	emp, err := s.loadEmployee(ctx, tx, p, id)
+	if err != nil {
+		return nil, err
+	}
+	if emp["status"] == "terminated" || emp["status"] == "suspended" {
+		return nil, httpx.Conflict("invalid_status", "A suspended or terminated employee cannot get a login")
+	}
+	if emp["membership_id"] != nil {
+		return nil, httpx.Conflict("duplicate", "This employee already has a login")
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = asString(emp["name"])
+	}
+	rawPhone := strings.TrimSpace(in.Phone)
+	email := strings.TrimSpace(in.Email)
+	if rawPhone == "" && email == "" {
+		rawPhone = asString(emp["phone"])
+		email = asString(emp["email"])
+	}
+	if rawPhone == "" && email == "" {
+		return nil, httpx.BadRequest("invalid_body", "A phone or email is required to log in")
+	}
+	ph, err := phone.Optional(rawPhone)
+	if err != nil {
+		return nil, httpx.BadRequest("invalid_phone", err.Error())
+	}
+	if err := identity.GuardAssignRole(ctx, tx, p, in.RoleID); err != nil {
+		return nil, err
+	}
+	var loc *uuid.UUID
+	if len(in.BranchIDs) > 0 {
+		l := in.BranchIDs[0]
+		loc = &l
+	} else if b, err := uuid.Parse(asString(emp["branch_id"])); err == nil {
+		loc = &b
+	} else {
+		_ = tx.QueryRow(ctx, "SELECT id FROM app.locations WHERE is_default").Scan(&loc)
+	}
+	lang := in.Language
+	if lang == "" {
+		lang = "en"
+	}
+	var userID uuid.UUID
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO iam.users (full_name, email, phone, preferred_locale)
+		VALUES ($1, NULLIF($2,'')::app.email, NULLIF($3,'')::app.phone_e164, $4) RETURNING id`,
+		name, email, ph, lang).Scan(&userID); err != nil {
+		if db.IsUnique(err) {
+			return nil, httpx.Conflict("duplicate", "That phone or email is already in use")
+		}
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO iam.user_credentials (user_id, password_hash, must_change_password) VALUES ($1,$2,true)`, userID, hash); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO iam.password_history (user_id, password_hash) VALUES ($1,$2)`, userID, hash); err != nil {
+		return nil, err
+	}
+	var membershipID uuid.UUID
+	if err := tx.QueryRow(ctx, "\n\t\t\tINSERT INTO app.memberships (user_id, default_location_id, status)\n\t\t\tVALUES ($1, $2, 'active') RETURNING id", userID, loc).Scan(&membershipID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO app.membership_roles (membership_id, role_id) VALUES ($1, $2)", membershipID, in.RoleID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE app.employees SET membership_id = $2 WHERE id = $1", id, membershipID); err != nil {
+		return nil, err
+	}
+	if err := identity.AssignEmployeeLogin(ctx, tx, p, membershipID, in.RoleID, id, identity.UserInput{
+		BusinessUnits: in.BusinessUnits, PrimaryUnit: in.PrimaryUnit, Locations: in.Locations, BranchIDs: in.BranchIDs}); err != nil {
+		return nil, err
+	}
+	out := map[string]any{"id": userID, "membership_id": membershipID, "employee_id": id, "name": name, "phone": ph, "email": email, "role_id": in.RoleID}
+	if err := s.Audit.Record(ctx, tx, p, "user.created", "memberships", membershipID, nil, map[string]any{"name": name, "role_id": in.RoleID, "employee_id": id}); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Statement lists payroll lines, payments and advances for an employee over a period.

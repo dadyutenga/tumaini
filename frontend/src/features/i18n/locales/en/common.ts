@@ -375,7 +375,6 @@ export default {
   deduction: "Deduction",
   basePay: "Base pay",
   dismiss: "Dismiss",
-  newEmployee: "New employee",
   grantAccess: "Grant access",
   role2: "Role *",
   defaultLocation: "Default location",

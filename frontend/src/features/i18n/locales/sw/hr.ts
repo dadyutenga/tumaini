@@ -156,10 +156,7 @@ export default {
   advancesLoans2: "Malipo ya awali na mikopo",
   recordYourOwnAttendanceFor: "Rekodi mahudhurio yako ya leo.",
   employeeAdded: "Mfanyakazi ameongezwa",
-  systemAccessGranted: "Ruhusa ya kuingia kwenye mfumo imetolewa",
   systemUser: "Mtumiaji wa mfumo",
-  employeeAddedAndSystemAccess: "Mfanyakazi ameongezwa na kupewa ruhusa ya kuingia",
-  systemAccessGrantedFor: "{name} amepewa ruhusa ya kuingia ({role})",
   shareThisTemporaryPasswordSecurely:
     "Mpe nenosiri hili la muda kwa siri. Atalibadilisha akiingia mara ya kwanza.",
   searchEmployees: "Tafuta wafanyakazi",
@@ -171,10 +168,7 @@ export default {
   systemAccess: "Ruhusa ya mfumo",
   activeLogin: "Akaunti hai",
   noLogin: "Hana akaunti",
-  everyManagerOrStaffMember:
-    "Kila Meneja au Mfanyakazi anaanzia hapa kama mfanyakazi. Unaweza pia kumpa akaunti ya kuingia mara moja.",
   eGShopManagerCashier: "mf. Meneja wa Duka, Muuzaji, Mbunifu",
-  grantSystemLoginNowAdmin: "Mpe akaunti ya kuingia sasa (Msimamizi, Meneja au Mfanyakazi)",
   grantSystemAccess: "Mpe ruhusa ya mfumo — {name}",
   assignAManagerStaffOr:
     "Mpe jukumu la Meneja, Mfanyakazi au maalum ili mfanyakazi huyu aweze kuingia.",
@@ -189,4 +183,16 @@ export default {
   state: "Hali",
   employeesLeaveAndDailyAttendance: "Wafanyakazi, likizo na mahudhurio ya kila siku.",
   employees: "Wafanyakazi",
+  addPerson: "Ongeza mtu",
+  addPersonHint: "Taarifa zake na kazi yake, pamoja na akaunti ya kuingia kama atatumia mfumo.",
+  canSignIn: "Anaweza kuingia",
+  canSignInHint:
+    "Ataingia kwa simu au barua pepe iliyo juu, na atachagua nenosiri lake mwenyewe mara ya kwanza.",
+  newPassword: "Nenosiri jipya",
+  canNowSignIn: "{name} sasa anaweza kuingia",
+  signInWith: "Anaingia kwa",
+  copySignInDetails: "Nakili maelezo ya kuingia",
+  signInMessage:
+    "{name}, sasa unaweza kuingia kupitia {url}\nIngia kwa: {login}\nNenosiri la muda: {password}\nUtachagua nenosiri lako mwenyewe baada ya kuingia.",
+  addAnother: "Ongeza mwingine",
 } satisfies Translations["hr"];

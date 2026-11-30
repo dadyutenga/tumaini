@@ -153,10 +153,7 @@ export default {
   advancesLoans2: "Advances & loans",
   recordYourOwnAttendanceFor: "Record your own attendance for today.",
   employeeAdded: "Employee added",
-  systemAccessGranted: "System access granted",
   systemUser: "System user",
-  employeeAddedAndSystemAccess: "Employee added and system access granted",
-  systemAccessGrantedFor: "System access granted for {name} ({role})",
   shareThisTemporaryPasswordSecurely:
     "Share this temporary password securely. They will change it on their first sign-in.",
   searchEmployees: "Search employees",
@@ -168,10 +165,7 @@ export default {
   systemAccess: "System access",
   activeLogin: "Active login",
   noLogin: "No login",
-  everyManagerOrStaffMember:
-    "Every Manager or Staff member starts here as an employee. You can also grant system login right away.",
   eGShopManagerCashier: "e.g. Shop Manager, Cashier, Designer",
-  grantSystemLoginNowAdmin: "Grant system login now (Admin, Manager, or Staff)",
   grantSystemAccess: "Grant system access — {name}",
   assignAManagerStaffOr: "Assign a Manager, Staff, or custom role so this employee can sign in.",
   leaveRequested: "Leave requested",
@@ -185,4 +179,16 @@ export default {
   state: "State",
   employeesLeaveAndDailyAttendance: "Employees, leave and daily attendance.",
   employees: "Employees",
+  addPerson: "Add person",
+  addPersonHint: "Their details and job, and a sign-in if they will use the system.",
+  canSignIn: "Can sign in",
+  canSignInHint:
+    "They sign in with the phone or email above and choose their own password the first time.",
+  newPassword: "New password",
+  canNowSignIn: "{name} can now sign in",
+  signInWith: "Signs in with",
+  copySignInDetails: "Copy sign-in details",
+  signInMessage:
+    "{name}, you can now sign in at {url}\nSign in with: {login}\nTemporary password: {password}\nYou will choose your own password after you sign in.",
+  addAnother: "Add another",
 };

@@ -1,8 +1,16 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Clock, KeyRound, LogIn, LogOut, Plus, Search, ShieldCheck } from "lucide-react";
+import { Clock, KeyRound, LogIn, LogOut, Plus, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -22,7 +30,6 @@ import { useAuth } from "@/features/auth/auth";
 import { BusinessBadges } from "@/features/business/BusinessBadges";
 import { useBusiness } from "@/features/business/useBusiness";
 import { errorMessage, useGet, useGetPage, useWrite } from "@/hooks/useApi";
-import { api } from "@/lib/api";
 import { formatDate, formatMoney, today } from "@/lib/formatters";
 import type { Branch, BusinessCode } from "@/types";
 import { useI18n } from "@/features/i18n/i18n";
@@ -121,6 +128,115 @@ function ClockCard() {
   );
 }
 
+/** What a new sign-in returns. */
+interface LoginOut {
+  phone?: string | null;
+  email?: string | null;
+}
+
+/** A person who can now sign in, and what to send them. */
+interface SignedIn {
+  name: string;
+  login: string;
+  role: string;
+  password: string;
+}
+
+/**
+ * A temporary password that is easy to read out and type: three groups of four letters and
+ * digits, without look-alikes such as 0 and o or 1 and l. The person replaces it at first sign-in.
+ */
+function temporaryPassword() {
+  const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  const text = Array.from(bytes, (b) => chars[b % chars.length]).join("");
+  return `${text.slice(0, 4)}-${text.slice(4, 8)}-${text.slice(8)}`;
+}
+
+/** The temporary password, shown so it can be read out, with a button for another one. */
+function TemporaryPasswordField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Field label={t.common.temporaryPassword} className="col-span-2">
+      <div className="flex gap-2">
+        <Input
+          required
+          minLength={8}
+          autoComplete="off"
+          spellCheck={false}
+          className="od-mono"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <Button type="button" variant="outline" onClick={() => onChange(temporaryPassword())}>
+          <RefreshCw size={14} aria-hidden /> {t.hr.newPassword}
+        </Button>
+      </div>
+    </Field>
+  );
+}
+
+/** Shown once someone can sign in: the details to send them, ready to copy. */
+function SignInReady({
+  person,
+  onClose,
+  onAddAnother,
+}: {
+  person: SignedIn | null;
+  onClose: () => void;
+  onAddAnother?: () => void;
+}) {
+  const { t } = useI18n();
+  const message = person
+    ? fmt(t.hr.signInMessage, {
+        name: person.name,
+        url: window.location.origin,
+        login: person.login,
+        password: person.password,
+      })
+    : "";
+  return (
+    <Dialog open={person !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <ShieldCheck size={18} className="text-[var(--od-good)]" aria-hidden />
+            {person ? fmt(t.hr.canNowSignIn, { name: person.name }) : ""}
+          </DialogTitle>
+          <DialogDescription>{t.hr.shareThisTemporaryPasswordSecurely}</DialogDescription>
+        </DialogHeader>
+        {person && (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2.5 rounded-xl border border-[var(--od-border)] bg-[var(--od-surface-subtle)] p-4 text-[13px]">
+            <dt className="text-[var(--od-ink-muted)]">{t.hr.signInWith}</dt>
+            <dd className="od-mono text-[var(--od-ink)]">{person.login}</dd>
+            <dt className="text-[var(--od-ink-muted)]">{t.common.role}</dt>
+            <dd className="text-[var(--od-ink)]">{person.role}</dd>
+            <dt className="text-[var(--od-ink-muted)]">{t.hr.temporaryPassword}</dt>
+            <dd className="od-mono font-semibold text-[var(--od-ink)]">{person.password}</dd>
+          </dl>
+        )}
+        <DialogFooter className="gap-2 sm:justify-between">
+          <CopyButton text={message} label={t.hr.copySignInDetails} />
+          <div className="flex flex-wrap justify-end gap-2">
+            {onAddAnother && (
+              <Button variant="outline" onClick={onAddAnother}>
+                <Plus size={14} aria-hidden /> {t.hr.addAnother}
+              </Button>
+            )}
+            <Button onClick={onClose}>{t.common.done}</Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function EmployeesTab() {
   const { t } = useI18n();
   const { can, canAny } = useAuth();
@@ -138,30 +254,39 @@ function EmployeesTab() {
   const canGrantAccess = can("security.user.manage");
   const roles = useGet<RoleOption[]>("/roles", undefined, { enabled: canGrantAccess });
   const branches = useGet<Branch[]>("/branches");
-  const [open, setOpen] = useState(false);
+  // Staff is the narrowest built-in role, so it is the starting choice.
+  const defaultRole = roles.data?.find((r) => r.slug === "staff")?.id ?? "";
+  const roleName = (id: string) => roles.data?.find((r) => r.id === id)?.name ?? t.hr.systemUser;
 
-  useEffect(() => {
-    if (searchParams.get("new") === "1" && can("hr.employee.manage")) {
-      setOpen(true);
-      setSearchParams({}, { replace: true });
-    }
-  }, [searchParams, setSearchParams, can]);
-
-  const blank = {
+  const blank = () => ({
     name: "",
     phone: "",
     email: "",
     position: "",
     hire_date: today(),
     base_pay: "",
-    grant_access: false,
+    business_unit: "",
+    sign_in: canGrantAccess,
     role_id: "",
     default_branch_id: "",
-    password: "",
-    business_unit: "",
-  };
+    password: temporaryPassword(),
+  });
   const [draft, setDraft] = useState(blank);
-  const [creatingWithAccess, setCreatingWithAccess] = useState(false);
+  const [open, setOpen] = useState(false);
+  const openAdd = () => {
+    setDraft(blank());
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (searchParams.get("new") === "1" && can("hr.employee.manage")) {
+      setDraft(blank());
+      setOpen(true);
+      setSearchParams({}, { replace: true });
+    }
+    // blank() reads only can(), which is already a dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, setSearchParams, can]);
 
   const [accessTarget, setAccessTarget] = useState<Employee | null>(null);
   const [accessForm, setAccessForm] = useState({
@@ -171,44 +296,54 @@ function EmployeesTab() {
     default_branch_id: "",
     password: "",
   });
-  const [grantedBanner, setGrantedBanner] = useState<{
-    name: string;
-    role: string;
-    password: string;
-  } | null>(null);
+  // Set once someone can sign in; `again` offers to add the next person.
+  const [ready, setReady] = useState<(SignedIn & { again: boolean }) | null>(null);
 
-  const create = useWrite<Record<string, unknown>, Employee>("POST", "/employees", {
-    invalidate: ["/employees", "/users"],
-    success: t.hr.employeeAdded,
-    onSuccess: () => {
-      setOpen(false);
-      setDraft(blank);
-    },
-  });
-
-  const grantLogin = useWrite<Record<string, unknown>, unknown>(
+  // One request: with a sign-in, the server creates the employee and the login together or not at
+  // all, so a refused sign-in (a phone already in use, say) leaves nothing to clean up.
+  const create = useWrite<Record<string, unknown>, Employee & { login?: LoginOut }>(
     "POST",
-    () => `/employees/${accessTarget?.id}/user`,
+    "/employees",
     {
       invalidate: ["/employees", "/users"],
-      success: t.hr.systemAccessGranted,
-      onSuccess: () => {
-        if (accessTarget) {
-          const roleName =
-            roles.data?.find((r) => r.id === accessForm.role_id)?.name ?? t.hr.systemUser;
-          setGrantedBanner({
-            name: accessTarget.name,
-            role: roleName,
-            password: accessForm.password,
+      onSuccess: (made) => {
+        setOpen(false);
+        if (made.login) {
+          setReady({
+            name: made.name,
+            login: made.login.phone || made.login.email || draft.phone || draft.email,
+            role: roleName(draft.role_id || defaultRole),
+            password: draft.password,
+            again: true,
           });
+        } else {
+          toast.success(t.hr.employeeAdded);
         }
-        setAccessTarget(null);
-        setAccessForm({ phone: "", email: "", role_id: "", default_branch_id: "", password: "" });
       },
     },
   );
 
-  async function submitNewEmployee() {
+  const grantLogin = useWrite<Record<string, unknown>, LoginOut>(
+    "POST",
+    () => `/employees/${accessTarget?.id}/user`,
+    {
+      invalidate: ["/employees", "/users"],
+      onSuccess: (made) => {
+        if (accessTarget) {
+          setReady({
+            name: accessTarget.name,
+            login: made.phone || made.email || accessForm.phone || accessForm.email,
+            role: roleName(accessForm.role_id || defaultRole),
+            password: accessForm.password,
+            again: false,
+          });
+        }
+        setAccessTarget(null);
+      },
+    },
+  );
+
+  function submitNewEmployee() {
     const payload: Record<string, unknown> = {
       name: draft.name,
       phone: draft.phone || undefined,
@@ -220,61 +355,31 @@ function EmployeesTab() {
     if (canSetSalary && draft.base_pay.trim() !== "") {
       payload.base_pay = draft.base_pay.trim();
     }
-    if (!draft.grant_access || !canGrantAccess) {
-      create.mutate(payload);
-      return;
-    }
-    setCreatingWithAccess(true);
-    try {
-      const emp = await create.mutateAsync(payload);
-      await api.post(`/employees/${emp.id}/user`, {
-        name: draft.name,
-        phone: draft.phone,
-        email: draft.email,
+    if (draft.sign_in && canGrantAccess) {
+      payload.login = {
+        role_id: draft.role_id || defaultRole,
         password: draft.password,
-        role_id: draft.role_id,
         branch_ids: draft.default_branch_id ? [draft.default_branch_id] : [],
-      });
-      const roleName = roles.data?.find((r) => r.id === draft.role_id)?.name ?? t.hr.systemUser;
-      setGrantedBanner({ name: draft.name, role: roleName, password: draft.password });
-      toast.success(t.hr.employeeAddedAndSystemAccess);
-      setOpen(false);
-      setDraft(blank);
-    } catch (e) {
-      toast.error(errorMessage(e));
-    } finally {
-      setCreatingWithAccess(false);
+      };
     }
+    create.mutate(payload);
   }
 
   const canSeeSalary = canAny("hr.compensation.view", "hr.compensation.manage");
   const canSetSalary = can("hr.compensation.manage");
   const activeBranches = (branches.data ?? []).filter((b) => b.is_active);
+  const roleOptions = roles.data?.map((r) => (
+    <option key={r.id} value={r.id}>
+      {r.name}
+    </option>
+  ));
+  const branchOptions = activeBranches.map((b) => (
+    <option key={b.id} value={b.id}>
+      {b.name}
+    </option>
+  ));
   return (
     <div className="space-y-4">
-      {grantedBanner && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--od-info-mark)]/30 bg-[var(--od-surface-subtle)] p-4 text-sm">
-          <div>
-            <p className="font-semibold text-[var(--od-ink)]">
-              {fmt(t.hr.systemAccessGrantedFor, {
-                name: grantedBanner.name,
-                role: grantedBanner.role,
-              })}
-            </p>
-            <p className="od-caption mt-0.5">{t.hr.shareThisTemporaryPasswordSecurely}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <code className="od-mono rounded-lg border border-[var(--od-border-strong)] bg-[var(--od-surface)] px-2.5 py-1 text-xs font-medium text-[var(--od-ink)]">
-              {grantedBanner.password}
-            </code>
-            <CopyButton text={grantedBanner.password} />
-            <Button size="sm" variant="ghost" onClick={() => setGrantedBanner(null)}>
-              {t.common.dismiss}
-            </Button>
-          </div>
-        </div>
-      )}
-
       <FilterBar className="justify-between">
         <div className="relative">
           <Search
@@ -308,8 +413,8 @@ function EmployeesTab() {
           </NativeSelect>
         )}
         {can("hr.employee.manage") && (
-          <Button onClick={() => setOpen(true)}>
-            <Plus size={16} /> {t.common.newEmployee}
+          <Button onClick={openAdd}>
+            <Plus size={16} /> {t.hr.addPerson}
           </Button>
         )}
       </FilterBar>
@@ -377,7 +482,7 @@ function EmployeesTab() {
                       email: e.email ?? "",
                       role_id: "",
                       default_branch_id: e.branch_id ?? "",
-                      password: "",
+                      password: temporaryPassword(),
                     });
                   }}
                 >
@@ -395,10 +500,11 @@ function EmployeesTab() {
       <FormDialog
         open={open}
         onOpenChange={setOpen}
-        title={t.common.newEmployee}
-        description={t.hr.everyManagerOrStaffMember}
-        busy={create.isPending || creatingWithAccess}
-        onSubmit={() => void submitNewEmployee()}
+        title={t.hr.addPerson}
+        description={t.hr.addPersonHint}
+        submitLabel={t.hr.addPerson}
+        busy={create.isPending}
+        onSubmit={submitNewEmployee}
       >
         <Field label={t.hr.fullName}>
           <Input
@@ -410,7 +516,8 @@ function EmployeesTab() {
         <div className="grid grid-cols-2 gap-3">
           <Field label={t.common.phone}>
             <Input
-              required={draft.grant_access && !draft.email.trim()}
+              required={draft.sign_in && canGrantAccess && !draft.email.trim()}
+              inputMode="tel"
               value={draft.phone}
               onChange={(e) => setDraft((d) => ({ ...d, phone: e.target.value }))}
             />
@@ -462,28 +569,30 @@ function EmployeesTab() {
         </div>
         {canGrantAccess && (
           <div className="space-y-3 rounded-xl border border-[var(--od-border)] bg-[var(--od-surface-subtle)] p-3.5">
-            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-[var(--od-ink)]">
+            <label className="flex cursor-pointer items-start gap-2.5">
               <input
                 type="checkbox"
-                checked={draft.grant_access}
-                onChange={(e) => setDraft((d) => ({ ...d, grant_access: e.target.checked }))}
+                className="mt-0.5"
+                checked={draft.sign_in}
+                onChange={(e) => setDraft((d) => ({ ...d, sign_in: e.target.checked }))}
               />
-              {t.hr.grantSystemLoginNowAdmin}
+              <span>
+                <span className="flex items-center gap-1.5 text-sm font-medium text-[var(--od-ink)]">
+                  <KeyRound size={14} aria-hidden /> {t.hr.canSignIn}
+                </span>
+                <span className="od-caption mt-0.5 block">{t.hr.canSignInHint}</span>
+              </span>
             </label>
-            {draft.grant_access && (
-              <div className="grid grid-cols-2 gap-3 pt-1">
+            {draft.sign_in && (
+              <div className="grid grid-cols-2 gap-3">
                 <Field label={t.common.role2}>
                   <NativeSelect
                     required
-                    value={draft.role_id}
+                    value={draft.role_id || defaultRole}
                     onChange={(e) => setDraft((d) => ({ ...d, role_id: e.target.value }))}
                   >
                     <option value="">{t.hr.chooseRole}</option>
-                    {roles.data?.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
+                    {roleOptions}
                   </NativeSelect>
                 </Field>
                 <Field label={t.common.defaultLocation}>
@@ -492,23 +601,13 @@ function EmployeesTab() {
                     onChange={(e) => setDraft((d) => ({ ...d, default_branch_id: e.target.value }))}
                   >
                     <option value="">{t.common.mainDefault}</option>
-                    {activeBranches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
+                    {branchOptions}
                   </NativeSelect>
                 </Field>
-                <Field label={t.common.temporaryPassword} className="col-span-2">
-                  <Input
-                    required
-                    minLength={8}
-                    type="password"
-                    value={draft.password}
-                    onChange={(e) => setDraft((d) => ({ ...d, password: e.target.value }))}
-                    placeholder={t.common.atLeast8Characters}
-                  />
-                </Field>
+                <TemporaryPasswordField
+                  value={draft.password}
+                  onChange={(password) => setDraft((d) => ({ ...d, password }))}
+                />
               </div>
             )}
           </div>
@@ -527,7 +626,7 @@ function EmployeesTab() {
             name: accessTarget?.name ?? "",
             phone: accessForm.phone,
             email: accessForm.email,
-            role_id: accessForm.role_id,
+            role_id: accessForm.role_id || defaultRole,
             branch_ids: accessForm.default_branch_id ? [accessForm.default_branch_id] : [],
             password: accessForm.password,
           })
@@ -537,6 +636,7 @@ function EmployeesTab() {
           <Field label={t.common.phone}>
             <Input
               required={!accessForm.email.trim()}
+              inputMode="tel"
               value={accessForm.phone}
               onChange={(e) => setAccessForm((f) => ({ ...f, phone: e.target.value }))}
             />
@@ -548,20 +648,14 @@ function EmployeesTab() {
               onChange={(e) => setAccessForm((f) => ({ ...f, email: e.target.value }))}
             />
           </Field>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
           <Field label={t.common.role2}>
             <NativeSelect
               required
-              value={accessForm.role_id}
+              value={accessForm.role_id || defaultRole}
               onChange={(e) => setAccessForm((f) => ({ ...f, role_id: e.target.value }))}
             >
               <option value="">{t.hr.chooseRole}</option>
-              {roles.data?.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
+              {roleOptions}
             </NativeSelect>
           </Field>
           <Field label={t.common.defaultLocation}>
@@ -570,25 +664,28 @@ function EmployeesTab() {
               onChange={(e) => setAccessForm((f) => ({ ...f, default_branch_id: e.target.value }))}
             >
               <option value="">{t.common.mainDefault}</option>
-              {activeBranches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
+              {branchOptions}
             </NativeSelect>
           </Field>
-        </div>
-        <Field label={t.common.temporaryPassword}>
-          <Input
-            required
-            minLength={8}
-            type="password"
+          <TemporaryPasswordField
             value={accessForm.password}
-            onChange={(e) => setAccessForm((f) => ({ ...f, password: e.target.value }))}
-            placeholder={t.common.atLeast8Characters}
+            onChange={(password) => setAccessForm((f) => ({ ...f, password }))}
           />
-        </Field>
+        </div>
       </FormDialog>
+
+      <SignInReady
+        person={ready}
+        onClose={() => setReady(null)}
+        onAddAnother={
+          ready?.again
+            ? () => {
+                setReady(null);
+                openAdd();
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

@@ -71,6 +71,23 @@ paths:
                   type: string
                   enum: [A, B]
                   description: The business their pay is posted to; defaults to the branch's business.
+                login:
+                  type: object
+                  description: >-
+                    Also gives the person a sign-in, in the same transaction (needs `users.manage`).
+                    If the sign-in is refused, for example because the phone is already in use, no
+                    employee is created. Without its own phone or email the sign-in uses the
+                    employee's. The person must change the temporary password when they first sign in.
+                  required: [role_id, password]
+                  properties:
+                    role_id: {type: string, format: uuid}
+                    password: {type: string, minLength: 8, description: Temporary password}
+                    phone: {type: string}
+                    email: {type: string, format: email}
+                    branch_ids:
+                      type: array
+                      items: {type: string, format: uuid}
+                      description: The first one is their default location.
       responses:
         '201':
           description: Created

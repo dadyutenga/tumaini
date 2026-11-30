@@ -326,7 +326,7 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
     <div className="flex shrink-0 flex-wrap gap-2">
       <Button variant="outline" asChild>
         <Link to="/people?new=1">
-          <UserPlus size={16} /> {t.common.newEmployee}
+          <UserPlus size={16} /> {t.hr.addPerson}
         </Link>
       </Button>
       <Button

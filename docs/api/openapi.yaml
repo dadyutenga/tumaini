@@ -6054,6 +6054,31 @@ paths:
                     - A
                     - B
                   type: string
+                login:
+                  description: Also gives the person a sign-in, in the same transaction (needs `users.manage`). If the sign-in is refused, for example because the phone is already in use, no employee is created. Without its own phone or email the sign-in uses the employee's. The person must change the temporary password when they first sign in.
+                  properties:
+                    branch_ids:
+                      description: The first one is their default location.
+                      items:
+                        format: uuid
+                        type: string
+                      type: array
+                    email:
+                      format: email
+                      type: string
+                    password:
+                      description: Temporary password
+                      minLength: 8
+                      type: string
+                    phone:
+                      type: string
+                    role_id:
+                      format: uuid
+                      type: string
+                  required:
+                    - role_id
+                    - password
+                  type: object
               type: object
         required: false
       responses:
