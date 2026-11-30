@@ -74,7 +74,8 @@ function storedBranch() {
 /** The saved switcher choice, while the person still has that business among several. */
 function storedBusiness(profile: Me): BusinessChoice {
   const units = profile.business_units ?? [];
-  if (units.length < 2) return "all";
+  // The Admin looks across the whole business. Shop and Services stay for the people who work one side.
+  if (profile.is_owner || units.length < 2) return "all";
   try {
     const saved = localStorage.getItem(businessKey(profile.user.id));
     return units.find((u) => u === saved) ?? "all";

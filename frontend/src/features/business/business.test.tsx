@@ -137,6 +137,7 @@ function mount(element: ReactNode) {
 
 describe("the business switcher", () => {
   it("offers Shop, Services and All to someone with both", () => {
+    account.isOwner = false;
     mount(<BusinessSwitcher />);
     const group = screen.getByRole("radiogroup", { name: "Business shown" });
     expect(within(group).getByRole("radio", { name: "All" })).toBeChecked();
@@ -144,7 +145,13 @@ describe("the business switcher", () => {
     expect(account.chosen).toHaveBeenCalledWith("B");
   });
 
-  it("looks at every branch when the Admin chooses both businesses", () => {
+  it("stays off the Admin sidebar", () => {
+    mount(<BusinessSwitcher />);
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  });
+
+  it("looks at every branch when someone who can see both businesses chooses All", () => {
+    account.isOwner = false;
     account.business = "A";
     mount(<BusinessSwitcher />);
     fireEvent.click(screen.getByRole("radio", { name: "Shop" }));
@@ -172,6 +179,7 @@ function Pages() {
 
 describe("the branch picker", () => {
   it("lists the branches of the business shown", async () => {
+    account.isOwner = false;
     account.business = "B";
     account.branchId = "office";
     mount(<BranchSwitcher />);
@@ -205,6 +213,17 @@ describe("each business's printed details", () => {
 });
 
 describe("the menu", () => {
+  it("keeps My work off the Admin menu", () => {
+    mount(<Pages />);
+    expect(screen.queryByText("/my-work")).not.toBeInTheDocument();
+  });
+
+  it("keeps My work for someone who is not the Admin", () => {
+    account.isOwner = false;
+    mount(<Pages />);
+    expect(screen.getByText("/my-work")).toBeInTheDocument();
+  });
+
   it.each([
     [["A"], ["/pos", "/stock", "/money"], ["/clients", "/design-jobs"]],
     [["B"], ["/clients", "/design-jobs", "/money"], ["/pos", "/stock", "/customers"]],

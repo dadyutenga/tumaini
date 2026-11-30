@@ -4,9 +4,12 @@ import { routes } from "./routes";
 
 /** Routes the signed-in user is allowed to open. */
 export function useVisibleRoutes() {
-  const { canAny } = useAuth();
+  const { canAny, me } = useAuth();
   const { works } = useBusiness();
   return routes.filter(
-    (route) => (!route.permission || canAny(...route.permission)) && works(route.business),
+    (route) =>
+      !(me?.is_owner && route.group === "Personal") &&
+      (!route.permission || canAny(...route.permission)) &&
+      works(route.business),
   );
 }

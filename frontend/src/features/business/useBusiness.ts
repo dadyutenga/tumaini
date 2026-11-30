@@ -7,8 +7,12 @@ export const BUSINESSES: BusinessCode[] = ["A", "B"];
 export function useBusiness() {
   const { me, business, setBusiness } = useAuth();
   const units = me?.business_units?.length ? me.business_units : BUSINESSES;
-  // Someone with one business is always in it.
-  const selected: BusinessChoice = units.length === 1 ? units[0] : (business ?? "all");
+  // Someone with one business is always in it. The Admin has no switcher and sees both.
+  const selected: BusinessChoice = me?.is_owner
+    ? "all"
+    : units.length === 1
+      ? units[0]
+      : (business ?? "all");
   /** The person may use things of this business; things of neither are for everyone. */
   const works = (code?: BusinessCode | null) => !code || units.includes(code);
   /** Part of what is on screen now: allowed, and not left out by the switcher. */

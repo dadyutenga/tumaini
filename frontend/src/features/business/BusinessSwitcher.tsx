@@ -16,7 +16,7 @@ export function BusinessSwitcher({
   const { t } = useI18n();
   const { units, selected, setBusiness } = useBusiness();
   const { can, me, setBranchId } = useAuth();
-  if (units.length < 2) return null;
+  if (me?.is_owner || units.length < 2) return null;
   const choose = (choice: BusinessChoice) => {
     setBusiness(choice);
     // A branch belongs to one business, so showing both means looking at every branch.
