@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import CustomerDetail from "./CustomerDetail";
 import MyWork from "./MyWork";
 import People from "./People";
+import EmployeeDetail from "./EmployeeDetail";
 import ProductDetail from "./ProductDetail";
 import Expenses from "./Expenses";
 import SaleDetail from "./SaleDetail";
@@ -266,7 +267,7 @@ describe("BMS backend DTO alignment regression tests", () => {
     });
   });
 
-  it("People adds a person who can sign in with one request and shows what to send them", async () => {
+  it("People adds a Manager who can sign in with one request and shows what to send them", async () => {
     authState.perms = new Set(["hr.employee.view", "hr.employee.manage", "security.user.manage"]);
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -276,6 +277,7 @@ describe("BMS backend DTO alignment regression tests", () => {
       if (url.includes("/roles")) {
         return ok([
           { id: "r-admin", name: "Admin", slug: "admin" },
+          { id: "r-manager", name: "Manager", slug: "manager" },
           { id: "r-staff", name: "Staff", slug: "staff" },
         ]);
       }
@@ -289,24 +291,77 @@ describe("BMS backend DTO alignment regression tests", () => {
     mountRoute("/people", "/people", <People />);
     fireEvent.click(await screen.findByRole("button", { name: /Add person/i }));
     expect(screen.getByText("Can sign in")).toBeInTheDocument();
-    await waitFor(() =>
-      expect((fieldControl("Role *") as HTMLSelectElement).value).toBe("r-staff"),
-    );
+    // The position is chosen, Staff to start with; it is also the role. Admin is never offered.
+    const position = fieldControl("Position") as HTMLSelectElement;
+    expect(position.value).toBe("Staff");
+    expect(screen.queryByRole("option", { name: "Admin" })).not.toBeInTheDocument();
+    fireEvent.change(position, { target: { value: "Manager" } });
     const password = (fieldControl("Temporary password *") as HTMLInputElement).value;
     expect(password).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
 
     fireEvent.change(fieldControl("Full name"), { target: { value: "Asha Juma" } });
     fireEvent.change(fieldControl("Phone"), { target: { value: "0712 345 678" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add person" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add person" }));
 
     expect(await screen.findByText("Asha Juma can now sign in")).toBeInTheDocument();
+    expect(screen.getByText("Manager")).toBeInTheDocument();
     expect(screen.getByText("+255712345678")).toBeInTheDocument();
     expect(screen.getByText(password)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Copy sign-in details/i })).toBeInTheDocument();
     const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
     expect(posts).toHaveLength(1);
     const body = JSON.parse(String(posts[0][1]?.body));
-    expect(body.login).toEqual({ role_id: "r-staff", password, branch_ids: [] });
+    expect(body.position).toBe("Manager");
+    expect(body.login).toEqual({ role_id: "r-manager", password, branch_ids: [] });
+  });
+
+  it("EmployeeDetail gives a sign-in as Manager or Staff, never Admin", async () => {
+    authState.perms = new Set(["hr.employee.view", "hr.employee.manage", "security.user.manage"]);
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST" && url.endsWith("/employees/e1/user")) {
+        return ok({ phone: "+255712000111" }, 201);
+      }
+      if (url.endsWith("/employees/e1")) {
+        return ok({
+          id: "e1",
+          employee_no: "EMP-7",
+          name: "Neema Juma",
+          status: "active",
+          position: "Cashier",
+          phone: "+255712000111",
+          business_unit: "A",
+          user_id: null,
+        });
+      }
+      if (url.includes("/roles")) {
+        return ok([
+          { id: "r-admin", name: "Admin", slug: "admin" },
+          { id: "r-manager", name: "Manager", slug: "manager" },
+          { id: "r-staff", name: "Staff", slug: "staff" },
+        ]);
+      }
+      return ok([]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    mountRoute("/employees/e1", "/employees/:id", <EmployeeDetail />);
+    expect(await screen.findByRole("heading", { name: "Neema Juma" })).toBeInTheDocument();
+    expect(screen.getByText("EMP-7")).toBeInTheDocument();
+    expect(screen.getAllByText("Cashier").length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Give sign-in/i })[0]);
+    // An older free-text position starts as Staff.
+    const role = fieldControl("Role *") as HTMLSelectElement;
+    expect(role.value).toBe("Staff");
+    expect(screen.queryByRole("option", { name: "Admin" })).not.toBeInTheDocument();
+    const password = (fieldControl("Temporary password *") as HTMLInputElement).value;
+    fireEvent.click(await screen.findByRole("button", { name: "Give sign-in" }));
+
+    expect(await screen.findByText("Neema Juma can now sign in")).toBeInTheDocument();
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    const body = JSON.parse(String(post?.[1]?.body));
+    expect(body).toMatchObject({ role_id: "r-staff", password, phone: "+255712000111" });
   });
 
   it("ProductDetail renders flat BMS /products/:id/stock-card array", async () => {

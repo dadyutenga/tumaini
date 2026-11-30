@@ -34,6 +34,7 @@ import {
 import { BusinessBadges } from "@/features/business/BusinessBadges";
 import { useBusiness } from "@/features/business/useBusiness";
 import { useI18n } from "@/features/i18n/i18n";
+import { assignableRoles } from "@/features/people/positions";
 import { fmt } from "@/features/i18n/format";
 
 interface Role {
@@ -614,7 +615,7 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
                   onChange={(e) => setDraft((d) => ({ ...d, role_id: e.target.value }))}
                 >
                   <option value="">{t.common.choose}</option>
-                  {roles.data?.map((r) => (
+                  {assignableRoles(roles.data).map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
                     </option>
@@ -711,7 +712,8 @@ export default function Team({ embedded = false }: { embedded?: boolean }) {
             onChange={(e) => setDraft((d) => ({ ...d, role_id: e.target.value }))}
           >
             <option value="">{t.common.choose}</option>
-            {roles.data?.map((r) => (
+            {/* The Admin role is the owner's: it stays on the owner, and is offered to no one else. */}
+            {assignableRoles(roles.data, editingUser?.role_id ?? undefined).map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
               </option>

@@ -355,12 +355,10 @@ describe("business access in the Team form", () => {
     expect(posted).toHaveLength(0);
   });
 
-  it("keeps an Admin in both", async () => {
-    const { role, access } = await openForm();
-    fireEvent.change(role, { target: { value: "admin" } });
-    for (const name of ["Shop (A)", "Services (B)"]) {
-      expect(within(access).getByRole("checkbox", { name })).toBeChecked();
-      expect(within(access).getByRole("checkbox", { name })).toBeDisabled();
-    }
+  it("does not offer the Admin role, which is the owner's", async () => {
+    const { role } = await openForm();
+    const names = [...role.querySelectorAll("option")].map((o) => o.textContent);
+    expect(names).toContain("Staff");
+    expect(names).not.toContain("Admin");
   });
 });

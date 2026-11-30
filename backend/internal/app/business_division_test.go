@@ -287,8 +287,15 @@ func TestBusinessAccessRules(t *testing.T) {
 	require.Equal(t, []any{"A", "B"}, o.get(t, "/users/"+both).data["business_units"])
 	require.Equal(t, []any{"A"}, o.get(t, "/users/"+w.shopUser).data["business_units"])
 
-	// An Admin cannot be left without a business, through the API or around it.
-	_, adminID := staffWith(t, e, e.roleID(t, "admin"), nil, e.branch)
+	// An Admin cannot be left without a business, through the API or around it. No account can be
+	// given the Admin role any more, so a second Admin from before that rule is made in the database.
+	_, adminID := staffWith(t, e, e.roleID(t, "manager"), nil, e.branch)
+	require.NoError(t, e.app.DB.InGlobalTx(context.Background(), func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE app.membership_roles mr SET role_id = r.id
+			FROM app.roles r, app.memberships m
+			WHERE r.code = 'admin' AND r.is_system AND m.id = mr.membership_id AND m.user_id = $1`, uuid.MustParse(adminID))
+		return err
+	}))
 	res := o.call(t, http.MethodPut, "/api/v1/users/"+adminID, map[string]any{"business_units": []string{"A"}}, "")
 	require.Equal(t, 400, res.code, res.raw)
 	actor := e.ownerActor(t)
