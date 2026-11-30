@@ -195,4 +195,12 @@ export default {
   signInMessage:
     "{name}, sasa unaweza kuingia kupitia {url}\nIngia kwa: {login}\nNenosiri la muda: {password}\nUtachagua nenosiri lako mwenyewe baada ya kuingia.",
   addAnother: "Ongeza mwingine",
+  positionManager: "Meneja",
+  positionStaff: "Mfanyakazi",
+  positionHint: "Pia inaamua anachoweza kufanya akiingia.",
+  positionChangesSignIn: "Ruhusa zake za kuingia zitabadilika pia.",
+  signInTitle: "Kuingia",
+  noSignInYet: "Bado hana akaunti ya kuingia. Mpe moja ili aweze kutumia mfumo.",
+  giveSignIn: "Mpe akaunti",
+  leaveLeft: "{type} iliyobaki",
 } satisfies Translations["hr"];

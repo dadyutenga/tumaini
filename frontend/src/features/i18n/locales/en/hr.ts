@@ -191,4 +191,12 @@ export default {
   signInMessage:
     "{name}, you can now sign in at {url}\nSign in with: {login}\nTemporary password: {password}\nYou will choose your own password after you sign in.",
   addAnother: "Add another",
+  positionManager: "Manager",
+  positionStaff: "Staff",
+  positionHint: "Also decides what they can do when they sign in.",
+  positionChangesSignIn: "Their sign-in changes to match.",
+  signInTitle: "Sign-in",
+  noSignInYet: "No sign-in yet. Give them one so they can use the system.",
+  giveSignIn: "Give sign-in",
+  leaveLeft: "{type} left",
 };

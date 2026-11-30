@@ -266,7 +266,7 @@ describe("BMS backend DTO alignment regression tests", () => {
     });
   });
 
-  it("People adds a person who can sign in with one request and shows what to send them", async () => {
+  it("People adds a Manager who can sign in with one request and shows what to send them", async () => {
     authState.perms = new Set(["hr.employee.view", "hr.employee.manage", "security.user.manage"]);
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -276,6 +276,7 @@ describe("BMS backend DTO alignment regression tests", () => {
       if (url.includes("/roles")) {
         return ok([
           { id: "r-admin", name: "Admin", slug: "admin" },
+          { id: "r-manager", name: "Manager", slug: "manager" },
           { id: "r-staff", name: "Staff", slug: "staff" },
         ]);
       }
@@ -289,24 +290,28 @@ describe("BMS backend DTO alignment regression tests", () => {
     mountRoute("/people", "/people", <People />);
     fireEvent.click(await screen.findByRole("button", { name: /Add person/i }));
     expect(screen.getByText("Can sign in")).toBeInTheDocument();
-    await waitFor(() =>
-      expect((fieldControl("Role *") as HTMLSelectElement).value).toBe("r-staff"),
-    );
+    // The position is chosen, Staff to start with; it is also the role. Admin is never offered.
+    const position = fieldControl("Position") as HTMLSelectElement;
+    expect(position.value).toBe("Staff");
+    expect(screen.queryByRole("option", { name: "Admin" })).not.toBeInTheDocument();
+    fireEvent.change(position, { target: { value: "Manager" } });
     const password = (fieldControl("Temporary password *") as HTMLInputElement).value;
     expect(password).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
 
     fireEvent.change(fieldControl("Full name"), { target: { value: "Asha Juma" } });
     fireEvent.change(fieldControl("Phone"), { target: { value: "0712 345 678" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add person" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add person" }));
 
     expect(await screen.findByText("Asha Juma can now sign in")).toBeInTheDocument();
+    expect(screen.getByText("Manager")).toBeInTheDocument();
     expect(screen.getByText("+255712345678")).toBeInTheDocument();
     expect(screen.getByText(password)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Copy sign-in details/i })).toBeInTheDocument();
     const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
     expect(posts).toHaveLength(1);
     const body = JSON.parse(String(posts[0][1]?.body));
-    expect(body.login).toEqual({ role_id: "r-staff", password, branch_ids: [] });
+    expect(body.position).toBe("Manager");
+    expect(body.login).toEqual({ role_id: "r-manager", password, branch_ids: [] });
   });
 
   it("ProductDetail renders flat BMS /products/:id/stock-card array", async () => {
