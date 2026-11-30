@@ -47,4 +47,13 @@ export default {
   noHeldCarts: "No held carts.",
   saleCompleted: "Sale {number} completed",
   openSale: "Open sale",
+  queueTitle: "Sales waiting to be sent",
+  queueHint: "Made without a connection. They are sent on their own once it is back.",
+  waitingToSend: "Waiting to be sent",
+  dayClosedWaiting: "The day was closed. It is sent once an Admin reopens the day.",
+  refused: "Refused",
+  sendNow: "Send now",
+  removeQueuedTitle: "Remove this sale?",
+  removeQueuedHint:
+    "It has not been recorded. If the customer paid, enter the sale again while online.",
 };

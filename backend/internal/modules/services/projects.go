@@ -14,6 +14,7 @@ import (
 	"bms/internal/kernel/sequence"
 	"bms/internal/platform/auth"
 	"bms/internal/platform/httpx"
+	"bms/internal/platform/idem"
 	"bms/internal/platform/ids"
 	"bms/internal/platform/money"
 	"bms/internal/platform/sqlq"
@@ -243,14 +244,29 @@ func (s *Service) CreateProject(ctx context.Context, p *auth.Principal, in Proje
 	}
 	var id uuid.UUID
 	err := s.tx(ctx, p, func(ctx context.Context, tx pgx.Tx) error {
+		if rep, err := idem.Claim(ctx, tx); err != nil || rep != nil {
+			return errOr(err, rep)
+		}
 		var err error
 		id, err = s.createProjectTx(ctx, tx, p, in, nil)
+		if err != nil {
+			return err
+		}
+		_, err = idem.Complete(ctx, tx, 201, httpx.Data(map[string]any{"id": id}))
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.GetProject(ctx, p, id)
+	out, err := s.GetProject(ctx, p, id)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.tx(ctx, p, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := idem.Complete(ctx, tx, 201, httpx.Data(out))
+		return err
+	})
+	return out, nil
 }
 
 func (s *Service) createProjectTx(ctx context.Context, tx pgx.Tx, p *auth.Principal, in ProjectIn, quotationID *uuid.UUID) (uuid.UUID, error) {

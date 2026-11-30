@@ -16,6 +16,7 @@ import (
 	"bms/internal/platform/auth"
 	"bms/internal/platform/export"
 	"bms/internal/platform/httpx"
+	"bms/internal/platform/idem"
 	"bms/internal/platform/ids"
 	"bms/internal/platform/money"
 	"bms/internal/platform/sqlq"
@@ -163,6 +164,9 @@ type TaskIn struct {
 	DueDate     string     `json:"due_date" validate:"omitempty,date"`
 	Priority    string     `json:"priority" validate:"omitempty,oneof=normal high urgent"`
 	Status      string     `json:"status" validate:"omitempty,oneof=todo open in_progress done cancelled"`
+	RowVersion  *int       `json:"row_version,omitempty"`
+	Origin      string     `json:"origin,omitempty"`
+	DeviceID    *uuid.UUID `json:"device_id,omitempty"`
 }
 
 func mapTaskStatus(st string) string {
@@ -250,6 +254,9 @@ func (s *Service) CreateTask(ctx context.Context, p *auth.Principal, in TaskIn) 
 	id := ids.New()
 	var out map[string]any
 	err := s.tx(ctx, p, func(ctx context.Context, tx pgx.Tx) error {
+		if rep, err := idem.Claim(ctx, tx); err != nil || rep != nil {
+			return errOr(err, rep)
+		}
 		today, err := s.bizDate(ctx, tx)
 		if err != nil {
 			return err
@@ -291,6 +298,10 @@ func (s *Service) CreateTask(ctx context.Context, p *auth.Principal, in TaskIn) 
 			}
 		}
 		out, err = one(ctx, tx, "Task", `SELECT `+taskCols("$1::date")+taskFrom+` WHERE t.id = $2`, today, id)
+		if err != nil {
+			return err
+		}
+		_, err = idem.Complete(ctx, tx, 201, httpx.Data(out))
 		return err
 	})
 	return out, err
@@ -299,15 +310,41 @@ func (s *Service) CreateTask(ctx context.Context, p *auth.Principal, in TaskIn) 
 // UpdateTask edits a task. Without services.task.manage, a member may only update the status of a task assigned to them.
 func (s *Service) UpdateTask(ctx context.Context, p *auth.Principal, id uuid.UUID, in TaskIn, statusOnly bool) (map[string]any, error) {
 	var out map[string]any
+	var conflict error
 	err := s.tx(ctx, p, func(ctx context.Context, tx pgx.Tx) error {
+		if rep, err := idem.Claim(ctx, tx); err != nil || rep != nil {
+			return errOr(err, rep)
+		}
 		today, err := s.bizDate(ctx, tx)
 		if err != nil {
 			return err
 		}
 		var assignee uuid.UUID
 		var cur, title string
-		if err := tx.QueryRow(ctx, "SELECT assignee_id, status::text, title::text FROM app.tasks WHERE id = $1 FOR UPDATE", id).Scan(&assignee, &cur, &title); err != nil {
+		var version int
+		if err := tx.QueryRow(ctx, "SELECT assignee_id, status::text, title::text, row_version FROM app.tasks WHERE id = $1 FOR UPDATE", id).Scan(&assignee, &cur, &title, &version); err != nil {
 			return httpx.NotFound("not_found", "Task not found")
+		}
+		if in.RowVersion != nil && *in.RowVersion != version {
+			body := in.Status
+			if body == "" {
+				body = in.Description
+			}
+			if body == "" {
+				body = in.Title
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO app.record_history (entity_type, entity_id, kind, body, row_version, membership_id)
+				VALUES ('task', $1, 'status', $2, $3, $4)`, id, body, *in.RowVersion, p.MembershipID); err != nil {
+				return err
+			}
+			if _, err := idem.Complete(ctx, tx, 409, map[string]any{"error": map[string]any{
+				"code": "version_conflict", "message": "This was changed while you were offline. Both versions were kept. Re-apply or discard yours.",
+			}}); err != nil {
+				return err
+			}
+			conflict = httpx.Conflict("version_conflict", "This was changed while you were offline. Both versions were kept. Re-apply or discard yours.")
+			return nil
 		}
 		if statusOnly {
 			if assignee != p.MembershipID {
@@ -345,8 +382,15 @@ func (s *Service) UpdateTask(ctx context.Context, p *auth.Principal, id uuid.UUI
 			}
 		}
 		out, err = one(ctx, tx, "Task", `SELECT `+taskCols("$1::date")+taskFrom+` WHERE t.id = $2`, today, id)
+		if err != nil {
+			return err
+		}
+		_, err = idem.Complete(ctx, tx, 200, httpx.Data(out))
 		return err
 	})
+	if conflict != nil {
+		return nil, conflict
+	}
 	return out, err
 }
 

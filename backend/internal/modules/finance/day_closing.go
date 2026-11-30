@@ -240,9 +240,32 @@ func (s *Service) CloseDay(ctx context.Context, p *auth.Principal, in CloseDayIn
 			return err
 		}
 		cur := setting.String(ctx, tx, "currency.code", "TZS")
+		unsynced := []map[string]any{}
+		devRows, err := tx.Query(ctx, `
+			SELECT id, name::text, pending_count FROM app.devices
+			 WHERE location_id = $1 AND status = 'active' AND pending_count > 0
+			 ORDER BY name`, *p.BranchID)
+		if err != nil {
+			return err
+		}
+		for devRows.Next() {
+			var did uuid.UUID
+			var name string
+			var pending int
+			if err := devRows.Scan(&did, &name, &pending); err != nil {
+				devRows.Close()
+				return err
+			}
+			unsynced = append(unsynced, map[string]any{"id": did, "name": name, "pending_count": pending})
+		}
+		devRows.Close()
+		if err := devRows.Err(); err != nil {
+			return err
+		}
 		out = map[string]any{
 			"id": id, "date": d, "currency": cur, "expected_cash": expectedCash, "counted_cash": counted, "difference": diff,
 			"status": "closed", "payments_received": paysIn, "expenses_total": expTotal,
+			"unsynced_devices": unsynced,
 		}
 		return nil
 	})

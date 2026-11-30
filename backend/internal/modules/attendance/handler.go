@@ -187,8 +187,8 @@ func Register(r fiber.Router, h *Handler) {
 	req := middleware.Require
 	// Every signed-in employee can clock themselves in/out and view their own attendance;
 	// clocking or editing others requires hr.attendance.manage.
-	r.Post("/attendance/clock-in", h.ClockIn)
-	r.Post("/attendance/clock-out", h.ClockOut)
+	r.Post("/attendance/clock-in", middleware.Idempotent(), h.ClockIn)
+	r.Post("/attendance/clock-out", middleware.Idempotent(), h.ClockOut)
 	r.Get("/attendance/today", h.Today)
 	r.Get("/attendance/days", h.list(nil))
 	r.Post("/attendance/days", req("hr.attendance.manage"), h.Mark)

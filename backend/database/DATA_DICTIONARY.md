@@ -2,43 +2,6 @@
 
 Generated from the live PostgreSQL 16 catalog after all migrations (2026-11-28). Every table in schemas iam, app, audit. Monetary domains: money/money_nn/money_pos = numeric(18,2); qty = numeric(14,3); pct = numeric(5,2) 0–100.
 
-## app.access_review_items
-
-_(see spec section 5)_
-
-| Column | Type | Null | Default | Key / FK | Notes |
-|---|---|---|---|---|---|
-| access_review_id | uuid | NO |  | PK → access_reviews |  |
-| membership_id | uuid | NO |  | PK → memberships |  |
-| role_code | text | NO |  |  |  |
-| overrides | text[] | NO | '{}'::text[] |  |  |
-| decision | text | yes |  |  |  |
-| note | text | yes |  |  |  |
-| decided_at | timestamp with time zone | yes |  |  |  |
-
-**Constraints:** `access_review_items_decision_check` CHECK ((decision = ANY (ARRAY['keep'::text, 'change'::text, 'revoke'::text]))); `access_review_items_note_check` CHECK ((length(note) <= 1000))
-
-**Indexes:** `CREATE UNIQUE INDEX access_review_items_pkey ON app.access_review_items USING btree (access_review_id, membership_id)`
-
-
-## app.access_reviews
-
-_(see spec section 5)_
-
-| Column | Type | Null | Default | Key / FK | Notes |
-|---|---|---|---|---|---|
-| id | uuid | NO | gen_random_uuid() | PK |  |
-| period_label | text | NO |  |  |  |
-| status | app.access_review_status | NO | 'open'::app.access_review_status |  |  |
-| reviewer_id | uuid | NO |  | → memberships |  |
-| started_at | timestamp with time zone | NO | now() |  |  |
-| completed_at | timestamp with time zone | yes |  |  |  |
-
-**Constraints:** `access_reviews_check` CHECK (((status <> 'completed'::app.access_review_status) OR (completed_at IS NOT NULL))); `access_reviews_period_label_check` CHECK ((length(period_label) <= 40)); `access_reviews_tenant_id_id_key` UNIQUE (id)
-
-**Indexes:** `CREATE UNIQUE INDEX access_reviews_pkey ON app.access_reviews USING btree (id)`; `CREATE UNIQUE INDEX access_reviews_tenant_id_id_key ON app.access_reviews USING btree (id)`
-
-
 ## app.account_transfers
 
 _(see spec section 5)_
@@ -1304,27 +1267,6 @@ _(see spec section 5)_
 **Indexes:** `CREATE UNIQUE INDEX leave_types_pkey ON app.leave_types USING btree (id)`; `CREATE UNIQUE INDEX leave_types_tenant_id_id_key ON app.leave_types USING btree (id)`; `CREATE UNIQUE INDEX leave_types_tenant_id_name_key ON app.leave_types USING btree (name)`
 
 
-## app.legal_holds
-
-While an active hold exists, retention/purge jobs and privacy deletions skip the held subject.
-
-| Column | Type | Null | Default | Key / FK | Notes |
-|---|---|---|---|---|---|
-| id | uuid | NO | gen_random_uuid() | PK |  |
-| customer_id | uuid | yes |  | → customers |  |
-| employee_id | uuid | yes |  | → employees |  |
-| project_id | uuid | yes |  | → projects |  |
-| reason | text | NO |  |  |  |
-| placed_at | timestamp with time zone | NO | now() |  |  |
-| placed_by | uuid | NO | app.current_membership_id() | → memberships |  |
-| released_at | timestamp with time zone | yes |  |  |  |
-| released_by | uuid | yes |  | → memberships |  |
-
-**Constraints:** `legal_holds_check` CHECK ((num_nonnulls(customer_id, employee_id, project_id) = 1)); `legal_holds_reason_check` CHECK ((length(btrim(reason)) >= 5)); `legal_holds_tenant_id_id_key` UNIQUE (id)
-
-**Indexes:** `CREATE UNIQUE INDEX legal_holds_pkey ON app.legal_holds USING btree (id)`; `CREATE UNIQUE INDEX legal_holds_tenant_id_id_key ON app.legal_holds USING btree (id)`
-
-
 ## app.locations
 
 Branch / shop / office / store. Needed for stock transfers (spec §2) and per-till end-of-day closing.
@@ -1841,30 +1783,6 @@ _(see spec section 5)_
 **Indexes:** `CREATE UNIQUE INDEX print_orders_pkey ON app.print_orders USING btree (id)`; `CREATE UNIQUE INDEX print_orders_tenant_id_id_key ON app.print_orders USING btree (id)`
 
 
-## app.privacy_requests
-
-_(see spec section 5)_
-
-| Column | Type | Null | Default | Key / FK | Notes |
-|---|---|---|---|---|---|
-| id | uuid | NO | gen_random_uuid() | PK |  |
-| request_type | app.privacy_request_type | NO |  |  |  |
-| customer_id | uuid | yes |  | → customers |  |
-| employee_id | uuid | yes |  | → employees |  |
-| status | app.privacy_request_status | NO | 'received'::app.privacy_request_status |  |  |
-| received_at | timestamp with time zone | NO | now() |  |  |
-| due_at | timestamp with time zone | NO |  |  |  |
-| completed_at | timestamp with time zone | yes |  |  |  |
-| outcome_note | text | yes |  |  |  |
-| handled_by | uuid | yes |  | → memberships |  |
-| created_at | timestamp with time zone | NO | now() |  |  |
-| created_by | uuid | yes | app.current_membership_id() | → memberships |  |
-
-**Constraints:** `privacy_requests_check` CHECK ((num_nonnulls(customer_id, employee_id) = 1)); `privacy_requests_check1` CHECK (((status <> ALL (ARRAY['completed'::app.privacy_request_status, 'rejected'::app.privacy_request_status])) OR (completed_at IS NOT NULL))); `privacy_requests_outcome_note_check` CHECK ((length(outcome_note) <= 2000)); `privacy_requests_tenant_id_id_key` UNIQUE (id)
-
-**Indexes:** `CREATE UNIQUE INDEX privacy_requests_pkey ON app.privacy_requests USING btree (id)`; `CREATE UNIQUE INDEX privacy_requests_tenant_id_id_key ON app.privacy_requests USING btree (id)`
-
-
 ## app.product_categories
 
 _(see spec section 5)_
@@ -2245,25 +2163,6 @@ _(see spec section 5)_
 **Constraints:** `renewals_check` CHECK (((status <> 'renewed'::app.renewal_status) OR (renewed_at IS NOT NULL))); `renewals_check1` CHECK ((next_renewal_id IS DISTINCT FROM id)); `renewals_notes_check` CHECK ((length(notes) <= 1000)); `renewals_tenant_id_id_key` UNIQUE (id)
 
 **Indexes:** `CREATE UNIQUE INDEX renewals_pkey ON app.renewals USING btree (id)`; `CREATE INDEX renewals_due_idx ON app.renewals USING btree (due_date) WHERE (status = 'upcoming'::app.renewal_status)`; `CREATE UNIQUE INDEX renewals_project_item_uq ON app.renewals USING btree (project_id, item_type, due_date) WHERE (project_id IS NOT NULL)`; `CREATE UNIQUE INDEX renewals_tenant_id_id_key ON app.renewals USING btree (id)`
-
-
-## app.retention_policies
-
-_(see spec section 5)_
-
-| Column | Type | Null | Default | Key / FK | Notes |
-|---|---|---|---|---|---|
-| data_category | text | NO |  | PK |  |
-| description | text | NO |  |  |  |
-| retention_period | interval | yes |  |  |  |
-| legal_basis | text | yes |  |  |  |
-| disposal_method | text | NO |  |  |  |
-| approved_by | text | yes |  |  |  |
-| approved_at | timestamp with time zone | yes |  |  |  |
-
-**Constraints:** `retention_policies_check` CHECK (((retention_period IS NULL) OR (approved_by IS NOT NULL))); `retention_policies_data_category_check` CHECK ((data_category ~ '^[a-z_]{3,60}$'::text)); `retention_policies_disposal_method_check` CHECK ((disposal_method = ANY (ARRAY['delete'::text, 'anonymise'::text, 'archive_then_delete'::text, 'none'::text])))
-
-**Indexes:** `CREATE UNIQUE INDEX retention_policies_pkey ON app.retention_policies USING btree (data_category)`
 
 
 ## app.role_permissions

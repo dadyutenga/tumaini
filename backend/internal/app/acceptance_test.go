@@ -440,6 +440,12 @@ func (c *client) once(t *testing.T, method, path string, body any, idem string) 
 	if c.branch != "" {
 		req.Header.Set("X-Branch-Id", c.branch)
 	}
+	if idem == "omit" {
+		idem = ""
+	} else if idem == "" && (method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch || method == http.MethodDelete) {
+		// Writes that require an Idempotency-Key get a fresh one. Pass "omit" to send none.
+		idem = uuid.NewString()
+	}
 	if idem != "" {
 		req.Header.Set("Idempotency-Key", idem)
 	}

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"bms/internal/platform/auth"
 	"bms/internal/platform/export"
 	"bms/internal/platform/httpx"
+	"bms/internal/platform/idem"
 	"bms/internal/platform/ids"
 	"bms/internal/platform/money"
 	"bms/internal/platform/pdf"
@@ -22,15 +24,19 @@ import (
 )
 
 type ClientIn struct {
-	Name     string `json:"name" validate:"max=200"`
-	Phone    string `json:"phone" validate:"max=40"`
-	Email    string `json:"email" validate:"omitempty,email"`
-	Address  string `json:"address" validate:"max=500"`
-	IDNumber string `json:"id_number" validate:"max=60"`
-	Source   string `json:"source" validate:"max=120"`
-	Needs    string `json:"needs" validate:"max=2000"`
-	Notes    string `json:"notes" validate:"max=2000"`
-	Status   string `json:"status" validate:"omitempty,oneof=lead active completed inactive"`
+	ID              *uuid.UUID `json:"id,omitempty"`
+	Name            string     `json:"name" validate:"max=200"`
+	Phone           string     `json:"phone" validate:"max=40"`
+	Email           string     `json:"email" validate:"omitempty,email"`
+	Address         string     `json:"address" validate:"max=500"`
+	IDNumber        string     `json:"id_number" validate:"max=60"`
+	Source          string     `json:"source" validate:"max=120"`
+	Needs           string     `json:"needs" validate:"max=2000"`
+	Notes           string     `json:"notes" validate:"max=2000"`
+	Status          string     `json:"status" validate:"omitempty,oneof=lead active completed inactive"`
+	Origin          string     `json:"origin,omitempty"`
+	DeviceID        *uuid.UUID `json:"device_id,omitempty"`
+	ClientCreatedAt *time.Time `json:"client_created_at,omitempty"`
 }
 
 const clientCols = `c.id, c.full_name::text AS name, c.phone::text AS phone, c.email::text AS email, c.address,
@@ -96,7 +102,25 @@ func (s *Service) CreateClient(ctx context.Context, p *auth.Principal, in Client
 		status = "lead"
 	}
 	id := ids.New()
+	if in.ID != nil {
+		id = *in.ID
+	}
 	err = s.tx(ctx, p, func(ctx context.Context, tx pgx.Tx) error {
+		if rep, err := idem.Claim(ctx, tx); err != nil || rep != nil {
+			return errOr(err, rep)
+		}
+		var existing string
+		err := tx.QueryRow(ctx, `SELECT full_name::text FROM app.customers WHERE id = $1`, id).Scan(&existing)
+		if err == nil {
+			if strings.EqualFold(existing, clean(in.Name)) {
+				_, err = idem.Complete(ctx, tx, 200, httpx.Data(map[string]any{"id": id, "name": existing}))
+				return err
+			}
+			return httpx.Conflict("id_conflict", "This id was already used for a different client")
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		srcID, err := upsertLeadSource(ctx, tx, in.Source)
 		if err != nil {
 			return err
@@ -111,12 +135,38 @@ func (s *Service) CreateClient(ctx context.Context, p *auth.Principal, in Client
 			}
 			return err
 		}
-		return s.Audit.Record(ctx, tx, p, "client.created", "customer", id, nil, in)
+		if err := s.Audit.Record(ctx, tx, p, "client.created", "customer", id, nil, in); err != nil {
+			return err
+		}
+		origin := "online"
+		if strings.EqualFold(in.Origin, "offline") {
+			origin = "offline"
+		}
+		var created any
+		if in.ClientCreatedAt != nil {
+			created = *in.ClientCreatedAt
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE app.customers SET origin = $2::app.write_origin, device_id = $3, client_created_at = $4,
+			       synced_at = CASE WHEN $2 = 'offline' THEN now() ELSE synced_at END
+			 WHERE id = $1`, id, origin, in.DeviceID, created); err != nil {
+			return err
+		}
+		_, err = idem.Complete(ctx, tx, 201, httpx.Data(map[string]any{"id": id, "status": status, "name": clean(in.Name)}))
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.GetClient(ctx, p, id)
+	out, err := s.GetClient(ctx, p, id)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.tx(ctx, p, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := idem.Complete(ctx, tx, 201, httpx.Data(out))
+		return err
+	})
+	return out, nil
 }
 
 func (s *Service) GetClient(ctx context.Context, p *auth.Principal, id uuid.UUID) (map[string]any, error) {
