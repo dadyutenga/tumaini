@@ -9,7 +9,13 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 /** Signs in a user and answers /me/employee with the given error. */
-function mount(isOwner: boolean, code: string, message: string, status: number) {
+function mount(
+  isOwner: boolean,
+  code: string,
+  message: string,
+  status: number,
+  permissions: Record<string, unknown> = {},
+) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -19,7 +25,7 @@ function mount(isOwner: boolean, code: string, message: string, status: number) 
         return json({
           data: {
             user: { id: "u1", name: "Amina Test", phone: "+255700000001", branch_ids: [] },
-            permissions: {},
+            permissions,
             branches: [],
             is_owner: isOwner,
           },
@@ -52,7 +58,10 @@ describe("My work without an employee record", () => {
   });
 
   it("gives an Admin the steps and the pages to use", async () => {
-    mount(true, "employee_required", "not linked", 404);
+    mount(true, "employee_required", "not linked", 404, {
+      "security.user.manage": { scope: "all" },
+      "hr.employee.manage": { scope: "all" },
+    });
     expect(await screen.findByRole("link", { name: "Open Team and roles" })).toHaveAttribute(
       "href",
       "/team",

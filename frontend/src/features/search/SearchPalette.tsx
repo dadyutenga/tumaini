@@ -397,7 +397,12 @@ export function SearchPalette() {
       ? (places.find((b) => b.id === oneBranch)?.name ?? t.common.allLocations)
       : t.common.allLocations;
   // The server only lets people with access to every branch search all of them.
-  const maySearchEverywhere = Boolean(me?.is_owner || me?.branches?.length === 0);
+  const maySearchEverywhere = Boolean(
+    can("dashboard.business.view") ||
+    can("reports.business.view") ||
+    can("settings.manage") ||
+    me?.branches?.length === 0,
+  );
   const nothing = searchesRecords && search.settled && !best && !groups.length && text.length > 0;
   const waitingFirst = searchesRecords && search.loading && !search.result;
 

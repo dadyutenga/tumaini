@@ -72,7 +72,7 @@ func TestScopeHelpers(t *testing.T) {
 	require.False(t, WithinLimit(g, ok, decimal.NewFromInt(101)))
 	require.False(t, WithinLimit(Grant{}, false, decimal.Zero))
 	owner := &Principal{IsOwner: true, Perms: map[string]Grant{}}
-	require.Nil(t, owner.ScopeBranches("anything"))
+	require.Empty(t, owner.ScopeBranches("anything"), "an admin without the permission does not see every branch")
 	require.Nil(t, owner.OwnOnly("sales.view"))
 	require.False(t, owner.Has("shop.stock.manage"), "the admin flag is not every permission")
 	_, held := owner.Can("shop.sale.create")
