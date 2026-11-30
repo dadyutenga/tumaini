@@ -113,15 +113,17 @@ func regexpID(t *testing.T, raw string) string {
 
 func TestAttachmentsFlow(t *testing.T) {
 	e := newEnv(t, defaultNow)
-	code, raw := upload(t, e.app.Fiber, e.owner, "/api/v1/files", "contract.png", "image/png", pngBytes)
+	// Attaching a file to a customer takes customer or till permissions, which the Admin does not hold.
+	o := e.operator(t)
+	code, raw := upload(t, e.app.Fiber, o, "/api/v1/files", "contract.png", "image/png", pngBytes)
 	require.Equal(t, 201, code, raw)
 	fileID := regexpID(t, raw)
 
-	cust := e.owner.call(t, http.MethodPost, "/api/v1/customers", map[string]any{"name": "Asha"}, "")
+	cust := o.call(t, http.MethodPost, "/api/v1/customers", map[string]any{"name": "Asha"}, "")
 	require.Equal(t, 201, cust.code, cust.raw)
 	custID := str(cust.data["id"])
 
-	att := e.owner.call(t, http.MethodPost, "/api/v1/attachments", map[string]any{
+	att := o.call(t, http.MethodPost, "/api/v1/attachments", map[string]any{
 		"entity_type": "customer",
 		"entity_id":   custID,
 		"file_id":     fileID,
@@ -130,12 +132,12 @@ func TestAttachmentsFlow(t *testing.T) {
 	require.Equal(t, 201, att.code, att.raw)
 	attID := str(att.data["id"])
 
-	list := e.owner.call(t, http.MethodGet, "/api/v1/attachments?entity_type=customer&entity_id="+custID, nil, "")
+	list := o.call(t, http.MethodGet, "/api/v1/attachments?entity_type=customer&entity_id="+custID, nil, "")
 	require.Equal(t, 200, list.code, list.raw)
 	require.Len(t, asList(list.body["data"]), 1)
 
-	del := e.owner.call(t, http.MethodDelete, "/api/v1/attachments/"+attID, nil, "")
+	del := o.call(t, http.MethodDelete, "/api/v1/attachments/"+attID, nil, "")
 	require.Equal(t, 200, del.code, del.raw)
-	list2 := e.owner.call(t, http.MethodGet, "/api/v1/attachments?entity_type=customer&entity_id="+custID, nil, "")
+	list2 := o.call(t, http.MethodGet, "/api/v1/attachments?entity_type=customer&entity_id="+custID, nil, "")
 	require.Len(t, asList(list2.body["data"]), 0)
 }

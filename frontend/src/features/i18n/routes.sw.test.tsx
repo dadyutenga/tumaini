@@ -43,7 +43,8 @@ const ONE_OBJECT =
  * own wording: error states in the first case, table headings and empty states in the second.
  */
 let mode: "errors" | "empty" | "signedOut" = "errors";
-/** The owner is signed in, except on My work, which sends the owner back to the dashboard. */
+/** The owner is signed in, except on My work and the till, which send the owner back to the dashboard. */
+const STAFF_ONLY = ["/my-work", "/pos"];
 let isOwner = true;
 const fakeFetch = async (url: string) => {
   if (url.endsWith("/setup/status"))
@@ -92,7 +93,7 @@ afterEach(() => {
 });
 
 async function show(pattern: string, element: ReactNode) {
-  isOwner = pattern !== "/my-work";
+  isOwner = !STAFF_ONLY.includes(pattern);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>

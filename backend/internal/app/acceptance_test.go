@@ -459,8 +459,12 @@ func delegatedPath(path string) bool {
 	rest := strings.TrimPrefix(path, "/api/v1/")
 	rest, _, _ = strings.Cut(rest, "?")
 	seg, _, _ := strings.Cut(rest, "/")
-	if seg == "sales" && (strings.Contains(rest, "/payments") || strings.Contains(rest, "/returns")) {
-		return true
+	if seg == "sales" {
+		// Ringing up a sale is the till (shop.sale.create), which the Admin role no longer holds
+		// (migration 371). Listing, voiding and approving sales stay with the Admin.
+		return rest == "sales" || rest == "sales/preview" || rest == "sales/hold" ||
+			strings.HasPrefix(rest, "sales/held") || strings.HasSuffix(rest, "/complete") ||
+			strings.Contains(rest, "/payments") || strings.Contains(rest, "/returns")
 	}
 	switch seg {
 	case "products", "categories", "units", "stock", "stock-entries", "stock-adjustments", "stock-transfers",
