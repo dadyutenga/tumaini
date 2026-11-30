@@ -7,9 +7,12 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 
+	"errors"
+
 	"bms/internal/platform/auth"
 	"bms/internal/platform/export"
 	"bms/internal/platform/httpx"
+	"bms/internal/platform/idem"
 	"bms/internal/platform/middleware"
 )
 
@@ -22,6 +25,10 @@ type Handler struct {
 func call(fn func(c fiber.Ctx, p *auth.Principal) (any, error)) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		v, err := fn(c, middleware.Principal(c))
+		var stored *idem.Stored
+		if errors.As(err, &stored) {
+			return httpx.Send(c, stored.Status, stored.Body, nil)
+		}
 		return httpx.OK(c, v, err)
 	}
 }
@@ -29,6 +36,10 @@ func call(fn func(c fiber.Ctx, p *auth.Principal) (any, error)) fiber.Handler {
 func make201(fn func(c fiber.Ctx, p *auth.Principal) (any, error)) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		v, err := fn(c, middleware.Principal(c))
+		var stored *idem.Stored
+		if errors.As(err, &stored) {
+			return httpx.Send(c, stored.Status, stored.Body, nil)
+		}
 		return httpx.Created(c, v, err)
 	}
 }
@@ -134,7 +145,7 @@ func (h *Handler) Register(r fiber.Router) {
 	r.Get("/clients", clientRead, h.paged(func(c fiber.Ctx, p *auth.Principal, page httpx.Page) ([]map[string]any, int, error) {
 		return s.ListClients(c.Context(), p, c.Query("q"), c.Query("status"), httpx.QueryBool(c, "is_active"), page)
 	}))
-	r.Post("/clients", middleware.Require("services.client.manage"), make201(func(c fiber.Ctx, p *auth.Principal) (any, error) {
+	r.Post("/clients", middleware.Require("services.client.manage"), middleware.Idempotent(), make201(func(c fiber.Ctx, p *auth.Principal) (any, error) {
 		var in ClientIn
 		if err := httpx.Bind(c, &in); err != nil {
 			return nil, err
@@ -243,7 +254,7 @@ func (h *Handler) Register(r fiber.Router) {
 		return s.ListProjects(c.Context(), p, ProjectFilter{Q: c.Query("q"), Status: c.Query("status"), ClientID: uuidQ(c, "client_id"), OwnerID: uuidQ(c, "owner_id"), Late: late != nil && *late}, page)
 	}))
 	r.Get("/projects/board", projectRead, call(func(c fiber.Ctx, p *auth.Principal) (any, error) { return s.ProjectBoard(c.Context(), p) }))
-	r.Post("/projects", middleware.Require("services.project.manage"), make201(func(c fiber.Ctx, p *auth.Principal) (any, error) {
+	r.Post("/projects", middleware.Require("services.project.manage"), middleware.Idempotent(), make201(func(c fiber.Ctx, p *auth.Principal) (any, error) {
 		var in ProjectIn
 		if err := httpx.Bind(c, &in); err != nil {
 			return nil, err
@@ -253,7 +264,7 @@ func (h *Handler) Register(r fiber.Router) {
 	r.Get("/projects/:id", projectRead, withIDOnly(func(c fiber.Ctx, p *auth.Principal, id uuid.UUID) (any, error) {
 		return s.GetProject(c.Context(), p, id)
 	}))
-	r.Put("/projects/:id", middleware.Require("services.project.manage"), withID(func(c fiber.Ctx, p *auth.Principal, id uuid.UUID, in ProjectPatch) (any, error) {
+	r.Put("/projects/:id", middleware.Require("services.project.manage"), middleware.Idempotent(), withID(func(c fiber.Ctx, p *auth.Principal, id uuid.UUID, in ProjectPatch) (any, error) {
 		return s.UpdateProject(c.Context(), p, id, in)
 	}))
 	r.Post("/projects/:id/stages", middleware.Require("services.project.manage"), withID(func(c fiber.Ctx, p *auth.Principal, id uuid.UUID, in StageIn2) (any, error) {
@@ -292,7 +303,7 @@ func (h *Handler) Register(r fiber.Router) {
 	r.Get("/projects/:id/notes", projectRead, withIDOnly(func(c fiber.Ctx, p *auth.Principal, id uuid.UUID) (any, error) {
 		return s.ListNotes(c.Context(), p, id)
 	}))
-	r.Post("/projects/:id/notes", middleware.Require("services.project.manage"), func(c fiber.Ctx) error {
+	r.Post("/projects/:id/notes", middleware.Require("services.project.manage"), middleware.Idempotent(), func(c fiber.Ctx) error {
 		id, err := idp(c)
 		if err != nil {
 			return err
@@ -354,14 +365,14 @@ func (h *Handler) Register(r fiber.Router) {
 		}
 		return s.ListTasks(c.Context(), p, f, page)
 	}))
-	r.Post("/tasks", middleware.Require("services.task.manage"), make201(func(c fiber.Ctx, p *auth.Principal) (any, error) {
+	r.Post("/tasks", middleware.Require("services.task.manage"), middleware.Idempotent(), make201(func(c fiber.Ctx, p *auth.Principal) (any, error) {
 		var in TaskIn
 		if err := httpx.Bind(c, &in); err != nil {
 			return nil, err
 		}
 		return s.CreateTask(c.Context(), p, in)
 	}))
-	r.Put("/tasks/:id", taskRead, withID(func(c fiber.Ctx, p *auth.Principal, id uuid.UUID, in TaskIn) (any, error) {
+	r.Put("/tasks/:id", taskRead, middleware.Idempotent(), withID(func(c fiber.Ctx, p *auth.Principal, id uuid.UUID, in TaskIn) (any, error) {
 		return s.UpdateTask(c.Context(), p, id, in, !p.Has("services.task.manage"))
 	}))
 

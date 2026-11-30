@@ -61,6 +61,7 @@ type SessionResult struct {
 	MembershipID       uuid.UUID `json:"membership_id,omitempty"`
 	BranchID           uuid.UUID `json:"branch_id,omitempty"`
 	MustChangePassword bool      `json:"must_change_password,omitempty"`
+	SyncGrant          string    `json:"sync_grant,omitempty"`
 }
 
 func (s *Service) reauthWindow() time.Duration {
@@ -370,6 +371,9 @@ func (s *Service) completeLogin(ctx context.Context, userID, membershipID uuid.U
 	})
 	s.event(ctx, "login_success", &userID, id, &out.sessionID, ip, ua, "")
 	out.MustChangePassword = mustChange
+	if grant, err := s.IssueSyncGrant(ctx, userID, membershipID, out.sessionID, ""); err == nil {
+		out.SyncGrant = grant
+	}
 	return out.SessionResult, nil
 }
 
@@ -535,6 +539,9 @@ func (s *Service) Refresh(ctx context.Context, raw, ip, ua string) (SessionResul
 	}
 	out := SessionResult{AccessToken: access, ExpiresIn: int(s.Auth.Access.Seconds()), Refresh: rawNew,
 		UserID: sr.UserID, MembershipID: *sr.MembershipID}
+	if grant, err := s.IssueSyncGrant(ctx, sr.UserID, *sr.MembershipID, sr.ID, ""); err == nil {
+		out.SyncGrant = grant
+	}
 	if location != nil {
 		out.BranchID = *location
 	}
@@ -652,6 +659,9 @@ func (s *Service) ChangePassword(ctx context.Context, p *auth.Principal, current
 // disabled user, a suspended employee, a revoked membership, an ended session or a changed permission
 // takes effect on the next request rather than when the access token expires.
 func (s *Service) Load(ctx context.Context, claims auth.Claims) (*auth.Principal, error) {
+	if claims.Purpose == "sync" {
+		return s.loadSync(ctx, claims)
+	}
 	ended := httpx.Unauthorized("session_ended", "Sign in again")
 	userID, err := uuid.Parse(claims.Subject)
 	if err != nil {
@@ -769,6 +779,107 @@ func (s *Service) Load(ctx context.Context, claims auth.Claims) (*auth.Principal
 	if inactiveSeat {
 		s.revoke(ctx, claims.SessionID, "membership_revoked")
 	}
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// IssueSyncGrant stores a 72-hour grant that can only submit an outbox. deviceRaw is optional.
+func (s *Service) IssueSyncGrant(ctx context.Context, userID, membershipID, sessionID uuid.UUID, deviceRaw string) (string, error) {
+	gid := uuid.New()
+	now := s.Clock.Now()
+	exp := now.Add(72 * time.Hour)
+	var device *uuid.UUID
+	if id, err := uuid.Parse(strings.TrimSpace(deviceRaw)); err == nil {
+		device = &id
+	}
+	err := s.DB.InGlobalTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if device != nil {
+			var active bool
+			if err := tx.QueryRow(ctx, `SELECT status = 'active' FROM app.devices WHERE id = $1`, *device).Scan(&active); err != nil || !active {
+				device = nil
+			}
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO app.sync_grants (id, user_id, membership_id, session_id, device_id, expires_at)
+			VALUES ($1, $2, $3, $4, $5, $6)`, gid, userID, membershipID, sessionID, device, exp)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return s.Auth.SignSync(userID, membershipID, sessionID, gid, device, now, exp)
+}
+
+func (s *Service) loadSync(ctx context.Context, claims auth.Claims) (*auth.Principal, error) {
+	ended := httpx.Unauthorized("invalid_token", "Sign in again to send the items saved on this device")
+	userID, err := uuid.Parse(claims.Subject)
+	if err != nil {
+		return nil, ended
+	}
+	grantID, err := uuid.Parse(claims.ID)
+	if err != nil {
+		return nil, ended
+	}
+	now := s.Clock.Now()
+	p := &auth.Principal{UserID: userID, MembershipID: claims.MembershipID, SessionID: claims.SessionID,
+		Perms: map[string]auth.Grant{}, Limits: map[string]decimal.Decimal{}, SyncOnly: true, DeviceID: claims.DeviceID}
+	err = s.DB.InGlobalTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var ok bool
+		if err := tx.QueryRow(ctx, `
+			SELECT g.revoked_at IS NULL AND g.expires_at > $2
+			   AND (g.device_id IS NULL OR EXISTS (SELECT 1 FROM app.devices d WHERE d.id = g.device_id AND d.status = 'active'))
+			   AND u.status = 'active'
+			FROM app.sync_grants g JOIN iam.users u ON u.id = g.user_id
+			WHERE g.id = $1 AND g.user_id = $3 AND g.membership_id = $4`, grantID, now, userID, claims.MembershipID).Scan(&ok); err != nil || !ok {
+			return ended
+		}
+		return tx.QueryRow(ctx, `SELECT full_name, preferred_locale FROM iam.users WHERE id = $1`, userID).Scan(&p.Name, &p.Language)
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = s.DB.InActorTx(ctx, p.Actor(), func(ctx context.Context, tx pgx.Tx) error {
+		var active bool
+		var roleCode string
+		var employee, defaultLoc *uuid.UUID
+		if err := tx.QueryRow(ctx, `
+			SELECT m.status = 'active' AND (e.id IS NULL OR e.status = 'active'),
+			       coalesce(r.code::text, ''), r.id, coalesce(r.rank, 0), e.id, m.default_location_id
+			FROM app.memberships m
+			LEFT JOIN app.membership_roles mr ON mr.membership_id = m.id
+			LEFT JOIN app.roles r ON r.id = mr.role_id
+			LEFT JOIN app.employees e ON e.membership_id = m.id
+			WHERE m.id = $1`, claims.MembershipID).Scan(&active, &roleCode, &p.RoleID, &p.RoleRank, &employee, &defaultLoc); err != nil || !active {
+			return ended
+		}
+		p.RoleSlug, p.IsOwner, p.EmployeeID = roleCode, roleCode == "admin", employee
+		if err := loadBusinessAccess(ctx, tx, p, defaultLoc); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT p.code FROM app.permissions p
+			WHERE coalesce(
+			  (SELECT o.effect = 'allow' FROM app.membership_permission_overrides o
+			    WHERE o.membership_id = $1 AND o.permission_code = p.code AND (o.expires_at IS NULL OR o.expires_at > $2)),
+			  EXISTS (SELECT 1 FROM app.membership_roles mr
+			            JOIN app.role_permissions rp ON rp.role_id = mr.role_id
+			            JOIN app.roles r ON r.id = mr.role_id AND r.status = 'active'
+			           WHERE mr.membership_id = $1 AND rp.permission_code = p.code))`, claims.MembershipID, now)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var code string
+			if err := rows.Scan(&code); err != nil {
+				return err
+			}
+			p.Perms[code] = auth.Grant{Scope: "all"}
+		}
+		return rows.Err()
+	})
 	if err != nil {
 		return nil, err
 	}

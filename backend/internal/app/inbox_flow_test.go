@@ -57,7 +57,7 @@ func TestInboxApprovalsNotificationsAuditBackups(t *testing.T) {
 
 	// Approve is idempotent and needs a key. A manager's discount limit is 0, so the owner decides.
 	second := discountSale(staff)
-	require.Equal(t, 400, e.owner.call(t, http.MethodPost, "/api/v1/approvals/"+second+"/approve", map[string]any{}, "").code)
+	require.Equal(t, 400, e.owner.call(t, http.MethodPost, "/api/v1/approvals/"+second+"/approve", map[string]any{}, "omit").code)
 	k := key()
 	ok := e.owner.call(t, http.MethodPost, "/api/v1/approvals/"+second+"/approve", map[string]any{"note": "fine"}, k)
 	require.Equal(t, 200, ok.code, ok.raw)

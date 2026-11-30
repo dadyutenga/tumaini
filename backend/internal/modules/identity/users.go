@@ -401,6 +401,9 @@ func (s *Service) EndSessions(ctx context.Context, p *auth.Principal, userID uui
 		if _, err := tx.Exec(ctx, "UPDATE iam.sessions SET revoked_at = now(), revoked_reason = 'admin_force_signout' WHERE user_id = $1  AND revoked_at IS NULL", userID); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE app.sync_grants SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
+			return err
+		}
 		return s.Audit.Record(ctx, tx, p, "user.sessions_ended", "users", userID, nil, nil)
 	})
 	if err == nil {

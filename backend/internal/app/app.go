@@ -34,6 +34,7 @@ import (
 	"bms/internal/modules/reports"
 	"bms/internal/modules/sales"
 	"bms/internal/modules/services"
+	"bms/internal/modules/sync"
 	"bms/internal/modules/system"
 	"bms/internal/platform/auth"
 	"bms/internal/platform/clock"
@@ -120,9 +121,10 @@ func New(ctx context.Context, cfg config.Config, clk clock.Clock) (*App, error) 
 	fiberApp.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.CORSOrigins,
 		AllowCredentials: true,
-		AllowHeaders:     []string{"Authorization", "Content-Type", "X-Branch-Id", "X-Business-Unit", "Idempotency-Key"},
+		AllowHeaders:     []string{"Authorization", "Content-Type", "X-Branch-Id", "X-Business-Unit", "Idempotency-Key", "X-Device-Id"},
 	}))
 	fiberApp.Get("/healthz", func(c fiber.Ctx) error { return c.SendString("ok") })
+	fiberApp.Get("/health", func(c fiber.Ctx) error { return c.SendString("ok") })
 	fiberApp.Get("/readyz", func(c fiber.Ctx) error {
 		if err := database.Pool.Ping(c.Context()); err != nil {
 			return c.Status(fiber.StatusServiceUnavailable).SendString("db")
@@ -154,7 +156,7 @@ func New(ctx context.Context, cfg config.Config, clk clock.Clock) (*App, error) 
 		mountAny(org.Mount), mountAny(catalog.Mount), mountAny(inventory.Mount), mountAny(sales.Mount),
 		mountAny(customers.Mount), mountAny(expenses.Mount), mountAny(finance.Mount), mountAny(purchasing.Mount),
 		mountAny(hr.Mount), mountAny(attendance.Mount), mountAny(payroll.Mount), mountAny(reports.Mount),
-		mountAny(inbox.Mount), mountAny(system.Mount),
+		mountAny(inbox.Mount), mountAny(system.Mount), mountAny(sync.Mount),
 	} {
 		mount(private, d)
 	}

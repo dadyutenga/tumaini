@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -64,7 +65,8 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f ListFilter, pag
 		rows, err := tx.Query(ctx, `
 			SELECT s.id, COALESCE(s.receipt_no, ''), s.status::text, s.total, s.amount_paid, s.balance_due,
 			       s.business_date::text, COALESCE(m.user_id, s.sold_by), s.customer_id, c.full_name::text,
-			       u.full_name::text, s.location_id, s.discount_amount, s.tax_amount, s.created_at`+from+q.Where()+
+			       u.full_name::text, s.location_id, s.discount_amount, s.tax_amount, s.created_at,
+			       s.origin::text, s.client_created_at`+from+q.Where()+
 			` ORDER BY `+order+`, s.id`+q.Page(page.PerPage, page.Offset), q.Args...)
 		if err != nil {
 			return err
@@ -77,12 +79,18 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f ListFilter, pag
 			var number, status, date string
 			var totalD, paid, bal, disc, tax decimal.Decimal
 			var created any
-			if err := rows.Scan(&id, &number, &status, &totalD, &paid, &bal, &date, &cashier, &customer, &custName, &cashierName, &branch, &disc, &tax, &created); err != nil {
+			var origin string
+			var clientAt *time.Time
+			if err := rows.Scan(&id, &number, &status, &totalD, &paid, &bal, &date, &cashier, &customer, &custName, &cashierName, &branch, &disc, &tax, &created, &origin, &clientAt); err != nil {
 				return err
 			}
-			out = append(out, map[string]any{"id": id, "number": number, "status": status, "total": totalD, "paid_total": paid, "balance": bal,
+			row := map[string]any{"id": id, "number": number, "status": status, "total": totalD, "paid_total": paid, "balance": bal,
 				"business_date": date, "cashier_id": cashier, "cashier_name": cashierName, "customer_id": customer, "customer_name": custName,
-				"branch_id": branch, "discount_total": disc, "tax_total": tax, "created_at": created})
+				"branch_id": branch, "discount_total": disc, "tax_total": tax, "created_at": created, "origin": origin}
+			if clientAt != nil {
+				row["client_created_at"] = *clientAt
+			}
+			out = append(out, row)
 		}
 		return rows.Err()
 	})

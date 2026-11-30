@@ -140,6 +140,7 @@ type Claims struct {
 	jwt.RegisteredClaims
 	MembershipID uuid.UUID `json:"mid"`
 	SessionID    uuid.UUID `json:"sid"`
+	DeviceID     uuid.UUID `json:"did,omitempty"`
 	Purpose      string    `json:"pur,omitempty"`
 }
 
@@ -165,6 +166,26 @@ func (t Tokens) Sign(userID, membershipID, sessionID uuid.UUID, now time.Time) (
 	return tok.SignedString(t.Secret)
 }
 
+// SignSync issues a device-bound grant that can only submit an already-queued outbox.
+func (t Tokens) SignSync(userID, membershipID, sessionID, grantID uuid.UUID, deviceID *uuid.UUID, now, exp time.Time) (string, error) {
+	claims := Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   userID.String(),
+			ID:        grantID.String(),
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(exp),
+		},
+		MembershipID: membershipID,
+		SessionID:    sessionID,
+		Purpose:      "sync",
+	}
+	if deviceID != nil {
+		claims.DeviceID = *deviceID
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return tok.SignedString(t.Secret)
+}
+
 func (t Tokens) Verify(raw string) (Claims, error) {
 	var claims Claims
 	_, err := jwt.ParseWithClaims(raw, &claims, func(token *jwt.Token) (any, error) {
@@ -178,6 +199,24 @@ func (t Tokens) Verify(raw string) (Claims, error) {
 	}
 	if claims.Purpose != "" {
 		return Claims{}, errors.New("unexpected token purpose")
+	}
+	return claims, nil
+}
+
+// VerifySync accepts only a sync grant.
+func (t Tokens) VerifySync(raw string) (Claims, error) {
+	var claims Claims
+	_, err := jwt.ParseWithClaims(raw, &claims, func(token *jwt.Token) (any, error) {
+		if token.Method != jwt.SigningMethodHS256 {
+			return nil, errors.New("unexpected signing method")
+		}
+		return t.Secret, nil
+	}, t.parserOptions()...)
+	if err != nil {
+		return Claims{}, err
+	}
+	if claims.Purpose != "sync" || claims.ID == "" {
+		return Claims{}, errors.New("not a sync grant")
 	}
 	return claims, nil
 }
@@ -225,6 +264,10 @@ type Principal struct {
 	IP        string
 	UserAgent string
 	RequestID string
+	// SyncOnly is set when the caller presented a device sync grant. That grant can only submit
+	// items that were already queued, never browse the business.
+	SyncOnly bool
+	DeviceID uuid.UUID
 }
 
 // Unit is one of the businesses: "A" is the shop, "B" the services business.

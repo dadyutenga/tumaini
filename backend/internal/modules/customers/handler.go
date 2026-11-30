@@ -29,8 +29,8 @@ func (h *Handler) Create(c fiber.Ctx) error {
 	if err := httpx.Bind(c, &body); err != nil {
 		return err
 	}
-	cust, err := h.Svc.Create(c.Context(), middleware.Principal(c), body)
-	return httpx.Created(c, cust, err)
+	status, raw, err := h.Svc.Create(c.Context(), middleware.Principal(c), body)
+	return httpx.Send(c, status, raw, err)
 }
 
 func (h *Handler) Get(c fiber.Ctx) error {
@@ -200,7 +200,7 @@ func (h *Handler) Debts(c fiber.Ctx) error {
 
 func Register(r fiber.Router, h *Handler) {
 	r.Get("/customers", middleware.RequireAny("shop.customer.view_all", "shop.customer.manage"), h.List)
-	r.Post("/customers", middleware.Require("shop.customer.manage"), h.Create)
+	r.Post("/customers", middleware.Require("shop.customer.manage"), middleware.Idempotent(), h.Create)
 	r.Get("/customers/debts", middleware.Require("finance.debt.view"), h.Debts)
 	r.Get("/customers/:id", middleware.RequireAny("shop.customer.view_all", "shop.customer.manage"), h.Get)
 	r.Put("/customers/:id", middleware.Require("shop.customer.manage"), h.Update)

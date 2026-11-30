@@ -13,6 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"bms/internal/kernel/audit"
+	"bms/internal/kernel/notify"
 	"bms/internal/kernel/outbound"
 	"bms/internal/kernel/payments"
 	"bms/internal/platform/auth"
@@ -30,6 +31,7 @@ import (
 type Service struct {
 	DB       *db.DB
 	Audit    *audit.Service
+	Notify   *notify.Service
 	Outbound *outbound.Service
 	Clock    clock.Clock
 }
@@ -68,15 +70,19 @@ type Customer struct {
 }
 
 type Input struct {
-	Name         string          `json:"name" validate:"max=200"`
-	BusinessName string          `json:"business_name" validate:"max=200"`
-	Phone        string          `json:"phone" validate:"max=40"`
-	Email        string          `json:"email" validate:"omitempty,email"`
-	Address      string          `json:"address" validate:"max=500"`
-	TaxNumber    string          `json:"tax_number" validate:"max=60"`
-	CreditLimit  decimal.Decimal `json:"credit_limit" validate:"dgte0"`
-	TermsDays    int             `json:"payment_terms_days" validate:"gte=0,lte=365"`
-	Notes        string          `json:"notes" validate:"max=2000"`
+	ID              *uuid.UUID      `json:"id,omitempty"`
+	Name            string          `json:"name" validate:"max=200"`
+	BusinessName    string          `json:"business_name" validate:"max=200"`
+	Phone           string          `json:"phone" validate:"max=40"`
+	Email           string          `json:"email" validate:"omitempty,email"`
+	Address         string          `json:"address" validate:"max=500"`
+	TaxNumber       string          `json:"tax_number" validate:"max=60"`
+	CreditLimit     decimal.Decimal `json:"credit_limit" validate:"dgte0"`
+	TermsDays       int             `json:"payment_terms_days" validate:"gte=0,lte=365"`
+	Notes           string          `json:"notes" validate:"max=2000"`
+	Origin          string          `json:"origin,omitempty"`
+	DeviceID        *uuid.UUID      `json:"device_id,omitempty"`
+	ClientCreatedAt *time.Time      `json:"client_created_at,omitempty"`
 }
 
 // custCols: balance is what the customer owes on completed sales; credit is money received from them
@@ -134,37 +140,82 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, page ht
 	return out, total, err
 }
 
-func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (Customer, error) {
+func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (int, []byte, error) {
 	if strings.TrimSpace(in.Name) == "" {
-		return Customer{}, httpx.BadRequest("invalid_body", "Customer name is required")
+		return 0, nil, httpx.BadRequest("invalid_body", "Customer name is required")
 	}
 	ph, err := phone.Optional(in.Phone)
 	if err != nil {
-		return Customer{}, httpx.BadRequest("invalid_phone", err.Error())
+		return 0, nil, httpx.BadRequest("invalid_phone", err.Error())
+	}
+	origin := "online"
+	if strings.EqualFold(in.Origin, "offline") {
+		origin = "offline"
 	}
 	id := uuid.New()
+	if in.ID != nil {
+		id = *in.ID
+	}
+	var status int
+	var body []byte
 	err = s.DB.InActorTx(ctx, p.Actor(), func(ctx context.Context, tx pgx.Tx) error {
+		if rep, err := idem.Claim(ctx, tx); err != nil || rep != nil {
+			if rep != nil {
+				status, body = rep.Status, rep.Body
+			}
+			return err
+		}
+		var existingName string
+		err := tx.QueryRow(ctx, `SELECT full_name::text FROM app.customers WHERE id = $1`, id).Scan(&existingName)
+		if err == nil {
+			if strings.EqualFold(strings.TrimSpace(existingName), strings.TrimSpace(in.Name)) {
+				cust, err := s.load(ctx, tx, id)
+				if err != nil {
+					return err
+				}
+				raw, err := idem.Complete(ctx, tx, 200, httpx.Data(cust))
+				status, body = 200, raw
+				return err
+			}
+			return httpx.Conflict("id_conflict", "This id was already used for a different customer")
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		var limit any
 		// Setting a credit limit needs its own permission.
 		if p.Has("shop.customer.manage") && in.CreditLimit.IsPositive() && p.Has("finance.debt.view") {
 			limit = money.Money(in.CreditLimit)
 		}
-		_, err := tx.Exec(ctx, `
-			INSERT INTO app.customers (id, full_name, business_name, phone, email, address, is_shop_customer, credit_limit, notes)
-			VALUES ($1,$2,NULLIF($3,''),NULLIF($4,'')::app.phone_e164,NULLIF($5,'')::app.email,NULLIF($6,''),true,$7,NULLIF($8,''))`,
-			id, strings.TrimSpace(in.Name), strings.TrimSpace(in.BusinessName), ph, strings.ToLower(strings.TrimSpace(in.Email)), in.Address, limit, in.Notes)
+		var created any
+		if in.ClientCreatedAt != nil {
+			created = *in.ClientCreatedAt
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO app.customers (id, full_name, business_name, phone, email, address, is_shop_customer, credit_limit, notes,
+			                           origin, device_id, client_ref, client_created_at, synced_at)
+			VALUES ($1,$2,NULLIF($3,''),NULLIF($4,'')::app.phone_e164,NULLIF($5,'')::app.email,NULLIF($6,''),true,$7,NULLIF($8,''),
+			        $9::app.write_origin, $10, $1, $11, CASE WHEN $9 = 'offline' THEN now() ELSE NULL END)`,
+			id, strings.TrimSpace(in.Name), strings.TrimSpace(in.BusinessName), ph, strings.ToLower(strings.TrimSpace(in.Email)), in.Address, limit, in.Notes,
+			origin, in.DeviceID, created)
 		if db.IsUnique(err) {
 			return httpx.Conflict("duplicate", "A customer with that phone already exists")
 		}
 		if err != nil {
 			return err
 		}
-		return s.Audit.Record(ctx, tx, p, "customer.created", "customers", id, nil, in)
+		if err := s.Audit.Record(ctx, tx, p, "customer.created", "customers", id, nil, in); err != nil {
+			return err
+		}
+		cust, err := s.load(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		raw, err := idem.Complete(ctx, tx, 201, httpx.Data(cust))
+		status, body = 201, raw
+		return err
 	})
-	if err != nil {
-		return Customer{}, err
-	}
-	return s.Get(ctx, p, id)
+	return status, body, err
 }
 
 // Get returns the profile with the account summary.
@@ -273,7 +324,11 @@ func (s *Service) Deactivate(ctx context.Context, p *auth.Principal, id uuid.UUI
 }
 
 func (s *Service) bizDate(ctx context.Context, tx pgx.Tx) (string, error) {
-	d, err := clock.BusinessDate(s.Clock.Now(), setting.String(ctx, tx, "system.timezone", "Africa/Dar_es_Salaam"), setting.String(ctx, tx, "system.business_day_start", "00:00"))
+	return s.dateAt(ctx, tx, s.Clock.Now())
+}
+
+func (s *Service) dateAt(ctx context.Context, tx pgx.Tx, when time.Time) (string, error) {
+	d, err := clock.BusinessDate(when, setting.String(ctx, tx, "system.timezone", "Africa/Dar_es_Salaam"), setting.String(ctx, tx, "system.business_day_start", "00:00"))
 	if err != nil {
 		return "", err
 	}
@@ -286,12 +341,16 @@ type Allocation struct {
 }
 
 type PayIn struct {
-	Amount         decimal.Decimal `json:"amount" validate:"dpos"`
-	Method         string          `json:"method" validate:"required,oneof=cash mobile_money bank"`
-	MoneyAccountID uuid.UUID       `json:"money_account_id" validate:"required"`
-	Reference      string          `json:"reference" validate:"max=120"`
-	Date           string          `json:"date" validate:"omitempty,date"`
-	Allocations    []Allocation    `json:"allocations"`
+	ID              *uuid.UUID      `json:"id,omitempty"`
+	Amount          decimal.Decimal `json:"amount" validate:"dpos"`
+	Method          string          `json:"method" validate:"required,oneof=cash mobile_money bank"`
+	MoneyAccountID  uuid.UUID       `json:"money_account_id" validate:"required"`
+	Reference       string          `json:"reference" validate:"max=120"`
+	Date            string          `json:"date" validate:"omitempty,date"`
+	Allocations     []Allocation    `json:"allocations"`
+	Origin          string          `json:"origin,omitempty"`
+	ClientCreatedAt *time.Time      `json:"client_created_at,omitempty"`
+	DeviceID        *uuid.UUID      `json:"device_id,omitempty"`
 }
 
 // Receive records a customer payment, allocated oldest sale first or as given. Whatever is not
@@ -316,10 +375,15 @@ func (s *Service) Receive(ctx context.Context, p *auth.Principal, customerID uui
 		if _, err := s.load(ctx, tx, customerID); err != nil {
 			return err
 		}
+		offlinePay := strings.EqualFold(in.Origin, "offline")
 		date := in.Date
 		if date == "" {
 			var err error
-			if date, err = s.bizDate(ctx, tx); err != nil {
+			when := s.Clock.Now()
+			if offlinePay && in.ClientCreatedAt != nil {
+				when = *in.ClientCreatedAt
+			}
+			if date, err = s.dateAt(ctx, tx, when); err != nil {
 				return err
 			}
 		}
@@ -340,8 +404,18 @@ func (s *Service) Receive(ctx context.Context, p *auth.Principal, customerID uui
 					return httpx.NotFound("not_found", "One of the sales was not found for this customer")
 				}
 				amt := money.Money(a.Amount)
-				if !amt.IsPositive() || amt.GreaterThan(bal) {
+				if !amt.IsPositive() {
 					return httpx.BadRequest("invalid_body", "An allocation is more than the sale still owes")
+				}
+				if amt.GreaterThan(bal) {
+					if !offlinePay {
+						return httpx.BadRequest("invalid_body", "An allocation is more than the sale still owes")
+					}
+					// The debt was paid somewhere else. Keep the money as customer credit.
+					amt = bal
+					if !amt.IsPositive() {
+						continue
+					}
 				}
 				sid := a.SaleID
 				targets = append(targets, payments.Alloc{SaleID: &sid, Amount: amt})
@@ -394,6 +468,25 @@ func (s *Service) Receive(ctx context.Context, p *auth.Principal, customerID uui
 			return err
 		}
 		credit := in.Amount.Sub(allocated)
+		if offlinePay {
+			var created any
+			if in.ClientCreatedAt != nil {
+				created = *in.ClientCreatedAt
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE app.payments_received
+				   SET origin = 'offline', device_id = $2, client_created_at = $3, synced_at = now()
+				 WHERE id = $1`, rec.ID, in.DeviceID, created); err != nil {
+				return err
+			}
+			if credit.IsPositive() && s.Notify != nil {
+				_ = s.Notify.ToPermission(ctx, tx, nil, "shop.sale.view_all", notify.Message{
+					Type: "payment_received", Title: "Offline payment became customer credit",
+					Body: "A payment synced after the debt was already settled. The extra is customer credit.",
+					Link: "/customers/" + customerID.String(), EntityType: "customer", EntityID: &customerID,
+				})
+			}
+		}
 		if err := s.Audit.Record(ctx, tx, p, "customer.payment_received", "payments_received", rec.ID, nil, map[string]any{"number": rec.Number, "amount": in.Amount, "allocated": allocated, "credit": credit}); err != nil {
 			return err
 		}

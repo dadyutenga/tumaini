@@ -43,6 +43,23 @@ type Replay struct {
 	Body   []byte
 }
 
+// Stored is a replay of a completed request. Returning it from a transaction rolls the
+// new attempt back (it wrote nothing) and the HTTP layer sends the original response.
+type Stored struct {
+	Status int
+	Body   []byte
+}
+
+func (s *Stored) Error() string { return "idempotent replay" }
+
+// AsStored turns a completed replay into an error for the caller to return.
+func AsStored(rep *Replay) error {
+	if rep == nil {
+		return nil
+	}
+	return &Stored{Status: rep.Status, Body: rep.Body}
+}
+
 // Claim records the key in app.idempotency_keys inside the caller's transaction, or finds it.
 // A replay is returned when the same key and request already completed.
 func Claim(ctx context.Context, tx pgx.Tx) (*Replay, error) {
