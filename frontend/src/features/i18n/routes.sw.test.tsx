@@ -38,11 +38,13 @@ const ONE_OBJECT =
   /\/(x1|dashboard|debts|day-closing|settings|employee|business|me|reports)(\/|\?|$)|statement|summary/;
 
 /**
- * `signedOut` is for the pages used without an account. Otherwise an owner is signed in, and
+ * `signedOut` is for the pages used without an account. Otherwise someone is signed in, and
  * requests either all fail (`errors`) or return empty lists (`empty`), which shows each page's
  * own wording: error states in the first case, table headings and empty states in the second.
  */
 let mode: "errors" | "empty" | "signedOut" = "errors";
+/** The owner is signed in, except on My work, which sends the owner back to the dashboard. */
+let isOwner = true;
 const fakeFetch = async (url: string) => {
   if (url.endsWith("/setup/status"))
     return json({ data: { needs_setup: window.location.pathname === "/setup" } });
@@ -56,7 +58,7 @@ const fakeFetch = async (url: string) => {
         user: { id: "u1", name: "Amina", role_name: "Msimamizi", branch_ids: [] },
         permissions: {},
         branches: [],
-        is_owner: true,
+        is_owner: isOwner,
       },
     });
   if (mode === "empty" && !ONE_OBJECT.test(url.replace("/api/v1", "")))
@@ -90,6 +92,7 @@ afterEach(() => {
 });
 
 async function show(pattern: string, element: ReactNode) {
+  isOwner = pattern !== "/my-work";
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
