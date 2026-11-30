@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FileText } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -326,7 +326,12 @@ function NotLinked() {
 
 export default function MyWork() {
   const { t } = useI18n();
-  const me = useGet<{ name: string; employee_no?: string }>("/me/employee");
+  const { me: account, status } = useAuth();
+  const me = useGet<{ name: string; employee_no?: string }>("/me/employee", undefined, {
+    enabled: status !== "loading" && !account?.is_owner,
+  });
+  if (status === "loading") return null;
+  if (account?.is_owner) return <Navigate to="/" replace />;
   return (
     <div className="space-y-6">
       <PageHeader

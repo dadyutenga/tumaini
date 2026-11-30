@@ -13,6 +13,9 @@ import (
 // Self-service reads. Every query is pinned to the caller's own employee id.
 
 func (s *Service) self(p *auth.Principal) error {
+	if p.IsOwner {
+		return httpx.Forbidden("not_personal", "Personal work is not available to the Admin")
+	}
 	if p.EmployeeID == nil {
 		return httpx.NotFound("employee_required", "Your account is not linked to an employee record. An Admin can link it in Team and roles.")
 	}

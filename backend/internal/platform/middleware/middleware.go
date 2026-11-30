@@ -308,6 +308,9 @@ func businessScope(header string, p *auth.Principal) error {
 	case "", "all":
 		return nil
 	case auth.Shop, auth.Services:
+		if p.IsOwner {
+			return httpx.Forbidden("business_forbidden", "The Admin sees both businesses")
+		}
 		for _, u := range p.Units {
 			if u.Code == header {
 				p.Active = []auth.Unit{u}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { AuthProvider } from "@/features/auth/auth";
@@ -57,19 +57,13 @@ describe("My work without an employee record", () => {
     expect(screen.queryByText("Open Team and roles")).not.toBeInTheDocument();
   });
 
-  it("gives an Admin the steps and the pages to use", async () => {
+  it("does not open My work for the Admin", async () => {
     mount(true, "employee_required", "not linked", 404, {
       "security.user.manage": { scope: "all" },
       "hr.employee.manage": { scope: "all" },
     });
-    expect(await screen.findByRole("link", { name: "Open Team and roles" })).toHaveAttribute(
-      "href",
-      "/team",
-    );
-    expect(screen.getByRole("link", { name: "Add employee" })).toHaveAttribute(
-      "href",
-      "/people?new=1",
-    );
+    await waitFor(() => expect(screen.queryByText("My work")).not.toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "Open Team and roles" })).not.toBeInTheDocument();
   });
 
   it("does not blame a missing link for other errors", async () => {

@@ -198,8 +198,20 @@ func TestAServicesOnlyPersonSeesNothingOfTheShop(t *testing.T) {
 
 func TestTheSwitcherFiltersWhatIsSeenButNotWhatCanBeDone(t *testing.T) {
 	w := newTwoBusinesses(t)
-	o := w.e.owner
-	o.branch = "all"
+	admin := w.e.owner
+	kept := admin.delegate
+	admin.delegate = nil
+	admin.unit = "A"
+	denied := admin.get(t, "/expenses")
+	require.Equal(t, 403, denied.code, denied.raw)
+	require.Equal(t, "business_forbidden", errCode(denied.body))
+	admin.unit = ""
+	require.Equal(t, 403, admin.get(t, "/dashboard?business=services").code)
+	require.Equal(t, 403, admin.get(t, "/me/employee").code)
+	admin.delegate = kept
+
+	// Someone who works in both can still narrow what they see. The Admin cannot.
+	o, _ := staffWith(t, w.e, w.roleID, map[string]any{"business_units": []string{"A", "B"}}, "all")
 	require.ElementsMatch(t, []string{w.shopExpense, w.svcExpense}, ids(o.get(t, "/expenses")))
 	o.unit = "A"
 	require.Equal(t, []string{w.shopExpense}, ids(o.get(t, "/expenses")))

@@ -172,8 +172,8 @@ func TestReportsAndDashboard(t *testing.T) {
 	require.Equal(t, 200, me.code, me.raw)
 	require.True(t, dec(me.data["sales_today"].(map[string]any)["count"]).IsZero(), me.raw)
 	ownerMe := c.call(t, http.MethodGet, "/api/v1/dashboard/me", nil, "")
-	require.Equal(t, 200, ownerMe.code, ownerMe.raw)
-	require.True(t, dec(ownerMe.data["sales_today"].(map[string]any)["count"]).Equal(rd("2")), ownerMe.raw)
+	require.Equal(t, 403, ownerMe.code, ownerMe.raw)
+	require.Equal(t, "not_personal", errCode(ownerMe.body))
 
 	// Owners may report on any branch; managers only see their assigned branch.
 	branch := e.owner.call(t, http.MethodPost, "/api/v1/branches", map[string]any{"name": "Warehouse"}, "")

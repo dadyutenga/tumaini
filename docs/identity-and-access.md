@@ -30,6 +30,8 @@ Day-to-day stock, purchasing, services tasks and design work are not in that lis
 
 Shop versus Services is `app.membership_business_units`, not a second role. The API checks it with `X-Business-Unit` and `Principal.Units` on top of the permission. A person assigned only to the shop cannot call a services route, even if their role names a services permission. The sidebar uses the same list.
 
-The admin is always in both businesses. Other people are assigned to Shop, Services, or both.
+The admin is always in both businesses and cannot narrow a request to one of them. `X-Business-Unit: A` or `B`, and `?business=shop` or `services`, are refused for that account. Other people are assigned to Shop, Services, or both, and the switcher still applies to them.
+
+Personal work is the staff home and My work: `/dashboard/me` and `/me/employee`, `/me/attendance`, `/me/leave`, `/me/loans`, `/me/payslips`, `/me/payments`. Those are refused for the Admin, including when the account is linked to an employee. Profile, sessions and login history stay available.
 
 Dashboards follow the same rules. `dashboard.business.view` is the business dashboard, and `dashboard.operations.view` is the operations dashboard. POS is on those screens only with `shop.sale.create`. Someone who can sell or do their own jobs, and cannot view either dashboard, gets the staff home. Someone with services permissions and without `shop.sale.create` gets the services-leaning home.

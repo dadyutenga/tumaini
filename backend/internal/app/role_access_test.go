@@ -116,6 +116,31 @@ func TestShopOnlyMembershipCannotCallAServicesRoute(t *testing.T) {
 	require.Equal(t, 200, shop.call(t, http.MethodGet, "/api/v1/sales/held", nil, "").code)
 }
 
+func TestAdminCannotOpenPersonalWorkOrNarrowTheBusiness(t *testing.T) {
+	e := newEnv(t, defaultNow)
+	e.owner.delegate = nil
+	e.owner.unit = "A"
+	narrowed := e.owner.call(t, http.MethodGet, "/api/v1/dashboard", nil, "")
+	require.Equal(t, 403, narrowed.code, narrowed.raw)
+	require.Equal(t, "business_forbidden", errCode(narrowed.body))
+	e.owner.unit = ""
+	shop := e.owner.call(t, http.MethodGet, "/api/v1/reports/profit-loss?business=shop", nil, "")
+	require.Equal(t, 403, shop.code, shop.raw)
+	require.Equal(t, "business_forbidden", errCode(shop.body))
+	for _, path := range []string{
+		"/api/v1/dashboard/me", "/api/v1/me/employee", "/api/v1/me/attendance",
+		"/api/v1/me/leave", "/api/v1/me/loans", "/api/v1/me/payslips", "/api/v1/me/payments",
+	} {
+		res := e.owner.call(t, http.MethodGet, path, nil, "")
+		require.Equal(t, 403, res.code, path+" "+res.raw)
+		require.Equal(t, "not_personal", errCode(res.body), path)
+	}
+	require.Equal(t, 200, e.owner.call(t, http.MethodGet, "/api/v1/me", nil, "").code)
+	e.owner.unit = "all"
+	both := e.owner.call(t, http.MethodGet, "/api/v1/dashboard?period=month&business=all", nil, "")
+	require.Equal(t, 200, both.code, both.raw)
+}
+
 func TestUnlinkedAdminAndEmployeeWithoutLoginStayValid(t *testing.T) {
 	e := newEnv(t, defaultNow)
 	me := e.owner.call(t, http.MethodGet, "/api/v1/me", nil, "")

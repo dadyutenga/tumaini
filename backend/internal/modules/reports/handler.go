@@ -119,6 +119,9 @@ func forBusiness(p *auth.Principal, f Filter) (*auth.Principal, error) {
 	if code == "" {
 		return p, nil
 	}
+	if p != nil && p.IsOwner {
+		return nil, httpx.Forbidden("business_forbidden", "The Admin sees both businesses")
+	}
 	for _, u := range p.Units {
 		if u.Code == code {
 			narrowed := *p
@@ -130,7 +133,11 @@ func forBusiness(p *auth.Principal, f Filter) (*auth.Principal, error) {
 }
 
 func (h *Handler) Me(c fiber.Ctx) error {
-	out, err := h.Svc.Me(c.Context(), middleware.Principal(c))
+	p := middleware.Principal(c)
+	if p != nil && p.IsOwner {
+		return httpx.Forbidden("not_personal", "Personal work is not available to the Admin")
+	}
+	out, err := h.Svc.Me(c.Context(), p)
 	return httpx.OK(c, out, err)
 }
 
