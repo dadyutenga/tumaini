@@ -205,8 +205,5 @@ export default {
     "Majukumu yaliyostaafishwa yanawekwa hayatumiki na hayawezi kupewa mtu. Kwanza wapange upya watumiaji wote.",
   preparingDownload: "Inaandaa faili…",
   downloadLimited: "Faili ina safu {count} za kwanza. Punguza tarehe kupata zilizobaki.",
-  accountsWithoutEmployee: "Akaunti zisizo na mfanyakazi",
-  employeesWithLogin: "Wafanyakazi walio na akaunti",
-  employeesWithoutLogin: "Wafanyakazi wasio na akaunti",
   linkingOptional: "Kuunganisha ni hiari, pamoja na msimamizi.",
 } satisfies Translations["admin"];

@@ -409,7 +409,9 @@ func (c *client) call(t *testing.T, method, path string, body any, idem string) 
 	t.Helper()
 	res := c.once(t, method, path, body, idem)
 	if c.delegate != nil && res.code == http.StatusForbidden && errCode(res.body) == "permission_denied" && delegatedPath(path) {
-		other := c.delegate(t)
+		shared := c.delegate(t)
+		// Each caller gets its own copy. Concurrent payments must not share one client's branch.
+		other := *shared
 		other.branch, other.unit = c.branch, c.unit
 		again := other.once(t, method, path, body, idem)
 		if again.code == http.StatusUnauthorized && other.refresh != nil {

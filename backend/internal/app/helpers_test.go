@@ -23,6 +23,7 @@ type env struct {
 	phone  string
 	mgr    *client
 	ops    *client
+	opsMu  sync.Mutex
 }
 
 // defaultNow is a Monday morning in Dar es Salaam (05:20 UTC is 08:20 local).
@@ -93,6 +94,8 @@ func newEnvWithClock(t *testing.T, clk clock.Clock) *env {
 // operator is one login that holds the whole catalogue, for flow setup the Admin no longer does.
 func (e *env) operator(t *testing.T) *client {
 	t.Helper()
+	e.opsMu.Lock()
+	defer e.opsMu.Unlock()
 	if e.ops != nil {
 		return e.ops
 	}

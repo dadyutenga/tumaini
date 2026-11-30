@@ -199,8 +199,5 @@ export default {
     "Retired roles are marked inactive and can no longer be assigned. Reassign all users first.",
   preparingDownload: "Preparing the download…",
   downloadLimited: "The file has the first {count} rows. Narrow the dates for the rest.",
-  accountsWithoutEmployee: "Accounts with no employee",
-  employeesWithLogin: "Employees with a login",
-  employeesWithoutLogin: "Employees without a login",
   linkingOptional: "Linking is optional, including for the admin.",
 };

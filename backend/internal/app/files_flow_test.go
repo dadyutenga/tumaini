@@ -37,9 +37,10 @@ func upload(t *testing.T, app *fiber.App, c *client, path, filename, claimed str
 	var out bytes.Buffer
 	_, _ = out.ReadFrom(resp.Body)
 	if resp.StatusCode == http.StatusForbidden && c.delegate != nil && delegatedPath(path) {
-		other := c.delegate(t)
+		shared := c.delegate(t)
+		other := *shared
 		other.branch, other.unit = c.branch, c.unit
-		return upload(t, app, other, path, filename, claimed, body)
+		return upload(t, app, &other, path, filename, claimed, body)
 	}
 	return resp.StatusCode, out.String()
 }

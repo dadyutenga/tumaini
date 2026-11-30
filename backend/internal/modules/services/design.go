@@ -755,7 +755,9 @@ func (s *Service) SendForApproval(ctx context.Context, p *auth.Principal, jobID,
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	hash := tokenHashBytes(token)
-	expires := s.Clock.Now().Add(14 * 24 * time.Hour)
+	// expires_at is stored against the database clock. The approval row also checks
+	// expires_at > created_at, and created_at is now().
+	var expires time.Time
 	path := "/approve/" + token
 	fullURL := path
 	if baseURL != "" {
@@ -792,8 +794,11 @@ func (s *Service) SendForApproval(ctx context.Context, p *auth.Principal, jobID,
 			}
 		}
 		linkID := ids.New()
-		if _, err := tx.Exec(ctx, "\n\t\t\tINSERT INTO app.design_approval_links (id, design_job_id, design_version_id, token_hash, expires_at, sent_via)\n\t\t\tVALUES ($1, $2, $3, $4, $5, $6::app.message_channel)",
-			linkID, jobID, versionID, hash, expires, sentVia); err != nil {
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO app.design_approval_links (id, design_job_id, design_version_id, token_hash, expires_at, sent_via)
+			VALUES ($1, $2, $3, $4, now() + interval '14 days', $5::app.message_channel)
+			RETURNING expires_at`,
+			linkID, jobID, versionID, hash, sentVia).Scan(&expires); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "\n\t\t\tINSERT INTO iam.public_tokens (token_hash, purpose, target_id, expires_at)\n\t\t\tVALUES ($1, 'design_approval', $2, $3)",
