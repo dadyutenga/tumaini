@@ -63,9 +63,6 @@ func canViewAllExpenses(p *auth.Principal) bool {
 // referenced by app.attachments. Returns 403 when the caller lacks module permission, and 404
 // when an own-scoped caller tries to access another user's record (avoiding IDOR enumeration).
 func authorizeAttachmentEntity(ctx context.Context, tx pgx.Tx, p *auth.Principal, entityType string, entityID uuid.UUID, write bool) error {
-	if p.IsOwner {
-		return nil
-	}
 	denied := httpx.Forbidden("permission_denied", "You do not have permission to access attachments for this record")
 	notFound := httpx.NotFound("not_found", "Record not found")
 

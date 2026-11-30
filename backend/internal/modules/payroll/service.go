@@ -319,7 +319,6 @@ func (s *Service) CalculateJob(ctx context.Context, payload json.RawMessage) err
 	p := &auth.Principal{
 		UserID:       in.UserID,
 		MembershipID: in.MembershipID,
-		IsOwner:      true,
 		RequestID:    "job:" + jobs.PayrollCalculate,
 	}
 	return s.DB.InActorTx(ctx, p.Actor(), func(ctx context.Context, tx pgx.Tx) error {
@@ -1092,7 +1091,7 @@ func (s *Service) Payslip(ctx context.Context, p *auth.Principal, id uuid.UUID) 
 		if err != nil {
 			return err
 		}
-		hasView := p.IsOwner || p.Has("hr.payroll.view") || p.Has("hr.payroll.manage") || p.Has("hr.payroll.approve")
+		hasView := p.Has("hr.payroll.view") || p.Has("hr.payroll.manage") || p.Has("hr.payroll.approve")
 		empID, err := uuid.Parse(asStr(sl["employee_id"]))
 		if err != nil {
 			return err

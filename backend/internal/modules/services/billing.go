@@ -134,7 +134,7 @@ func totals(sub, discount decimal.Decimal) (decimal.Decimal, error) {
 // on service quotations and invoices so staff cannot apply unauthorized discounts.
 func checkServiceDiscount(p *auth.Principal, sub, discount decimal.Decimal) error {
 	disc := money.Money(discount)
-	if !disc.IsPositive() || p.IsOwner {
+	if !disc.IsPositive() {
 		return nil
 	}
 	if !p.Has("shop.discount.apply") && !p.Has("services.price.approve") {

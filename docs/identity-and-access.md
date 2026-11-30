@@ -24,7 +24,7 @@ The Admin grant is:
 
 Day-to-day stock, purchasing, services tasks and design work are not in that list. They stay on Manager and Staff.
 
-`IsOwner` means the role code is `admin`. It is used so a delegated administrator cannot outrank or lock out the admin from user management. It does not make `Principal.Has`, `Principal.Can`, or the frontend `can()` return true for every permission.
+`IsOwner` means the role code is `admin`. It is used so a delegated administrator cannot outrank or lock out the admin, and so the admin can still hand out a permission from the catalogue that their own role does not hold. It does not open a record, a file, an attachment, a discount, an approval, a payslip, or another branch. Those follow `Principal.Has` and `Principal.Can` on the API, the same as every other account.
 
 ## Shop and Services
 

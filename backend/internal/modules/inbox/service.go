@@ -124,9 +124,7 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f ApprovalFilter,
 		visible := "(" + mine + " OR ((" + can + ") AND false))"
 		if !f.Mine {
 			hist := "false"
-			if p.IsOwner {
-				hist = "true"
-			} else if kinds := allowedKinds(p); len(kinds) > 0 {
+			if kinds := allowedKinds(p); len(kinds) > 0 {
 				hist = "ar.approval_type::text = ANY(" + q.Arg(kinds) + ")"
 			}
 			visible = "(" + mine + " OR (" + can + ") OR (ar.status <> 'pending' AND " + hist + "))"
@@ -239,7 +237,7 @@ func (s *Service) Get(ctx context.Context, p *auth.Principal, id uuid.UUID) (map
 }
 
 func (s *Service) visible(p *auth.Principal, row map[string]any) bool {
-	if p.IsOwner || row["requested_by"] == p.UserID || row["can_decide"] == true {
+	if row["requested_by"] == p.UserID || row["can_decide"] == true {
 		return true
 	}
 	if kind, ok := row["kind"].(string); ok {
@@ -575,7 +573,7 @@ func scanExport(rows pgx.Row, withUser bool) (map[string]any, error) {
 
 // Export returns an export job's status. Only callers who manage backups may see it.
 func (s *Service) Export(ctx context.Context, p *auth.Principal, id uuid.UUID) (map[string]any, error) {
-	if !p.Has("security.backup.manage") && !p.IsOwner {
+	if !p.Has("security.backup.manage") {
 		return nil, httpx.NotFound("not_found", "Export not found")
 	}
 	var out map[string]any

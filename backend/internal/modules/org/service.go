@@ -523,7 +523,7 @@ func (s *Service) authorizeFileLoaded(ctx context.Context, tx pgx.Tx, p *auth.Pr
 	}
 
 	// 2. Public assets (business/branch logos) and owner/uploader access.
-	if class == "public" || p.IsOwner || (createdBy != nil && *createdBy == p.MembershipID) {
+	if class == "public" || (createdBy != nil && *createdBy == p.MembershipID) {
 		return nil
 	}
 
