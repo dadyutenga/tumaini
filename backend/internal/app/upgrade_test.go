@@ -104,7 +104,7 @@ func TestUpgradeToOneBusiness(t *testing.T) {
 	require.Equal(t, beforeRoles["manager"], afterRoles["manager"], "manager grants stay")
 	require.Equal(t, beforeRoles["staff"], afterRoles["staff"], "staff grants stay")
 	require.Less(t, afterRoles["admin"], beforeRoles["admin"], "admin no longer holds every permission")
-	require.Equal(t, 27, afterRoles["admin"])
+	require.Equal(t, 26, afterRoles["admin"])
 
 	now := uniqueColumns(ctx, t, db)
 	var rewritten int

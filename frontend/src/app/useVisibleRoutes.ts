@@ -8,7 +8,7 @@ export function useVisibleRoutes() {
   const { works } = useBusiness();
   return routes.filter(
     (route) =>
-      !(me?.is_owner && route.group === "Personal") &&
+      !(me?.is_owner && (route.group === "Personal" || route.path === "/pos")) &&
       (!route.permission || canAny(...route.permission)) &&
       works(route.business),
   );

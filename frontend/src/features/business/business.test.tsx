@@ -213,9 +213,10 @@ describe("each business's printed details", () => {
 });
 
 describe("the menu", () => {
-  it("keeps My work off the Admin menu", () => {
+  it("keeps My work and the till off the Admin menu", () => {
     mount(<Pages />);
     expect(screen.queryByText("/my-work")).not.toBeInTheDocument();
+    expect(screen.queryByText("/pos")).not.toBeInTheDocument();
   });
 
   it("keeps My work for someone who is not the Admin", () => {
@@ -228,6 +229,7 @@ describe("the menu", () => {
     [["A"], ["/pos", "/stock", "/money"], ["/clients", "/design-jobs"]],
     [["B"], ["/clients", "/design-jobs", "/money"], ["/pos", "/stock", "/customers"]],
   ] as const)("shows only the pages of business %s", (units, present, absent) => {
+    account.isOwner = false;
     account.units = [...units];
     mount(<Pages />);
     for (const path of present) expect(screen.getByText(path)).toBeInTheDocument();
@@ -286,9 +288,17 @@ describe("the staff home screen", () => {
 
 describe("the business dashboard", () => {
   it("shows POS only with shop.sale.create", async () => {
+    account.isOwner = false;
     account.permissions = ["dashboard.business.view", "shop.sale.create"];
     mount(<Dashboard />);
     expect(await screen.findByRole("button", { name: "Open POS" })).toBeInTheDocument();
+  });
+
+  it("keeps the till off the Admin home", async () => {
+    account.permissions = ["dashboard.business.view", "shop.sale.create"];
+    mount(<Dashboard />);
+    expect(await screen.findByText("Shop sales")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open POS" })).not.toBeInTheDocument();
   });
 
   it("hides POS when the person cannot sell", async () => {

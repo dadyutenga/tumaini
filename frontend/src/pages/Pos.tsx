@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CloudOff,
@@ -83,7 +83,7 @@ function writeStorage(key: string, value: unknown) {
 
 export default function Pos() {
   const { t, locale } = useI18n();
-  const { can, canAny, limit } = useAuth();
+  const { can, canAny, limit, me } = useAuth();
   const [params, setParams] = useSearchParams();
   const queryClient = useQueryClient();
   const accounts = useGet<MoneyAccount[]>("/money-accounts", { is_active: true });
@@ -443,6 +443,7 @@ export default function Pos() {
     (online ? Boolean(preview.data) && !preview.isFetching : true) &&
     paymentsValid &&
     (Boolean(customerId) || paymentTotal >= total);
+  if (me?.is_owner) return <Navigate to="/" replace />;
 
   return (
     <>

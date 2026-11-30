@@ -344,9 +344,9 @@ const serviceHomePermissions = [
 /** SRS Section 2A: Staff Home Screen. `services` drops the shop panels. */
 function StaffHome({ services = false }: { services?: boolean }) {
   const { t } = useI18n();
-  const { user, can, canAny } = useAuth();
+  const { user, can, canAny, me } = useAuth();
   const { shows } = useBusiness();
-  const canSell = can("shop.sale.create") && !services;
+  const canSell = can("shop.sale.create") && !services && !me?.is_owner;
   const canJobs =
     shows("B") &&
     canAny(
@@ -602,9 +602,9 @@ function StaffHome({ services = false }: { services?: boolean }) {
 /** SRS Section 5: Unified Admin & Manager Dashboard. */
 export default function Dashboard() {
   const { t } = useI18n();
-  const { can, canAny, user } = useAuth();
+  const { can, canAny, user, me } = useAuth();
   const navigate = useNavigate();
-  const canSell = can("shop.sale.create");
+  const canSell = can("shop.sale.create") && !me?.is_owner;
   const canServicesHome = canAny(...serviceHomePermissions);
   const isStaffHome = !can("dashboard.business.view") && !can("dashboard.operations.view");
   const servicesHome = isStaffHome && canServicesHome && !canSell;
@@ -687,7 +687,7 @@ export default function Dashboard() {
                 { value: "custom", label: t.common.custom },
               ]}
             />
-            {can("shop.sale.create") && shows("A") && (
+            {canSell && shows("A") && (
               <Button size="sm" onClick={() => navigate("/pos")}>
                 <ShoppingCart size={14} /> {t.dashboard.openPos}
               </Button>

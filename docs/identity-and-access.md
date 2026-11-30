@@ -19,7 +19,7 @@ The Admin grant is:
 - Users, roles, settings, audit and backups: `security.user.manage`, `settings.manage`, `security.audit.view`, `security.backup.manage`
 - Employees, salaries and payroll: `hr.employee.view`, `hr.employee.manage`, `hr.compensation.view`, `hr.compensation.manage`, `hr.payroll.view`, `hr.payroll.manage`, `hr.payroll.approve`
 - Oversight: `dashboard.business.view`, `reports.business.view`, `reports.export`, `finance.account.view` (balances, not managing the accounts)
-- POS and the sales and payments around it: `shop.sale.create`, `shop.discount.apply`, `shop.sale.view_all`, `finance.payment.view_all`
+- Sales oversight, not the till: `shop.sale.view_all`, `shop.discount.apply`, `finance.payment.view_all`. Point of sale is `shop.sale.create`, and the Admin role does not hold it, so `/pos` and `POST /sales` are refused.
 - Owner approvals and reopening a day: `shop.discount.approve`, `shop.return.approve`, `shop.sale.void`, `shop.product.price_approve`, `finance.expense.approve`, `finance.payment.void`, `finance.transaction.correct`, `finance.day.reopen`
 
 Day-to-day stock, purchasing, services tasks and design work are not in that list. They stay on Manager and Staff.

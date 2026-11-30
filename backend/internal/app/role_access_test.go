@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// adminGrants is the system Admin role after migration 370. It is administration,
-// oversight, POS, payroll and the owner's approval actions, not every permission.
+// adminGrants is the system Admin role. It is administration, oversight, payroll
+// and the owner's approval actions. The till (shop.sale.create) is not included.
 var adminGrants = []string{
 	"dashboard.business.view",
 	"finance.account.view",
@@ -37,7 +37,6 @@ var adminGrants = []string{
 	"shop.discount.approve",
 	"shop.product.price_approve",
 	"shop.return.approve",
-	"shop.sale.create",
 	"shop.sale.view_all",
 	"shop.sale.void",
 }
@@ -69,11 +68,12 @@ func TestAdminPOSFollowsShopSaleCreate(t *testing.T) {
 	e.owner.delegate = nil
 	prod := e.product(t, "Adapter", "5000", "4", "2000")
 	till := e.cashAccount(t)
-	sale := e.owner.call(t, http.MethodPost, "/api/v1/sales", map[string]any{
+	deniedSale := e.owner.call(t, http.MethodPost, "/api/v1/sales", map[string]any{
 		"items":    []map[string]any{{"product_id": prod, "qty": "1"}},
 		"payments": []map[string]any{{"method": "cash", "money_account_id": till, "amount": "5000"}},
 	}, key())
-	require.Equal(t, 201, sale.code, sale.raw)
+	require.Equal(t, 403, deniedSale.code, deniedSale.raw)
+	require.Equal(t, 403, e.owner.call(t, http.MethodGet, "/api/v1/sales/held", nil, "").code)
 	require.Equal(t, 403, e.owner.call(t, http.MethodPost, "/api/v1/stock-entries", map[string]any{
 		"direction": "in", "reason": "opening",
 		"items": []map[string]any{{"product_id": prod, "qty": "1", "unit_cost": "1"}},
