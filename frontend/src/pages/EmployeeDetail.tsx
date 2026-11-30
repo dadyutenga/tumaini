@@ -464,7 +464,7 @@ export default function EmployeeDetail() {
         <span>{t.common.people}</span>
       </Link>
 
-      <section className="od-card overflow-hidden">
+      <section className="od-card-flush overflow-hidden">
         <div className="flex flex-col gap-5 p-6 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-center gap-4">
             <div
