@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Plus, Upload } from "lucide-react";
+import { Building2, Plus, ScrollText, ShieldCheck, Upload, UsersRound } from "lucide-react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DataGrid,
   Field,
@@ -30,6 +30,7 @@ import { fetchFileBlob, session } from "@/lib/api";
 import type { Branch } from "@/types";
 import { statusLabel } from "@/features/i18n/status";
 import { PageLoader } from "@/components/shared/Display";
+import { cn } from "@/lib/utils";
 
 const TeamPage = lazy(() => import("@/pages/Team"));
 const AuditPage = lazy(() => import("@/pages/Audit"));
@@ -149,64 +150,82 @@ export default function Settings() {
   const sections = useMemo(
     () =>
       [
-        { id: "business", group: t.settings.workspace, label: t.common.business, show: manage },
+        { id: "business", group: "workspace", label: t.common.business, show: manage },
         {
           id: "businesses",
-          group: t.settings.workspace,
+          group: "workspace",
           label: t.business.businesses,
           show: manage,
         },
-        { id: "branches", group: t.settings.workspace, label: t.settings.locations, show: manage },
-        { id: "finance", group: t.settings.workspace, label: t.settings.financeTax, show: manage },
+        { id: "branches", group: "workspace", label: t.settings.locations, show: manage },
+        { id: "finance", group: "workspace", label: t.settings.financeTax, show: manage },
         {
           id: "documents",
-          group: t.settings.workspace,
+          group: "workspace",
           label: t.common.documents,
           show: manage,
         },
         {
           id: "notifications",
-          group: t.settings.workspace,
+          group: "workspace",
           label: t.common.notifications,
           show: manage,
         },
         {
           id: "system",
-          group: t.settings.workspace,
+          group: "workspace",
           label: t.settings.systemPayroll,
           show: manage,
         },
         {
           id: "team",
-          group: t.settings.peopleAccess,
+          group: "people",
           label: t.nav.routes["/team"],
           show: can("security.user.manage"),
         },
         {
           id: "audit",
-          group: t.settings.records,
+          group: "records",
           label: t.nav.routes["/audit"],
           show: can("security.audit.view"),
         },
         {
           id: "logins",
-          group: t.settings.records,
+          group: "records",
           label: t.nav.routes["/login-history"],
           show: can("security.audit.view"),
         },
         {
           id: "backups",
-          group: t.settings.safety,
+          group: "safety",
           label: t.nav.routes["/backups"],
           show: can("security.backup.manage"),
         },
       ].filter((section) => section.show),
     [can, manage, t],
   );
+  const groups = useMemo(
+    () =>
+      [
+        { id: "workspace", label: t.settings.workspace, icon: Building2 },
+        { id: "people", label: t.settings.peopleAccess, icon: UsersRound },
+        { id: "records", label: t.settings.records, icon: ScrollText },
+        { id: "safety", label: t.settings.safety, icon: ShieldCheck },
+      ]
+        .map((group) => ({
+          ...group,
+          sections: sections.filter((section) => section.group === group.id),
+        }))
+        .filter((group) => group.sections.length > 0),
+    [sections, t],
+  );
   const requested = params.get("section");
   const active = sections.some((section) => section.id === requested)
     ? requested!
     : (sections[0]?.id ?? "business");
+  const activeGroup = groups.find((group) =>
+    group.sections.some((section) => section.id === active),
+  );
   const openSection = (id: string) => setParams({ section: id }, { replace: true });
   const field = (k: keyof Business) => ({
     value: (form?.[k] as string | null) ?? "",
@@ -219,40 +238,55 @@ export default function Settings() {
     <div className="space-y-6">
       <PageHeader title={t.settings.title} description={t.settings.subtitle} />
       <Tabs value={active} onValueChange={openSection} className="space-y-6">
-        <nav
-          aria-label={t.settings.title}
-          className="space-y-3 rounded-[var(--od-radius)] border border-[var(--od-border)] bg-[var(--od-surface)] p-4"
-        >
-          {[...new Set(sections.map((section) => section.group))].map((group) => (
-            <div key={group} className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <p className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--od-ink-muted)] sm:w-40">
-                {group}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {sections
-                  .filter((section) => section.group === group)
-                  .map((section) => {
-                    const on = section.id === active;
-                    return (
-                      <button
-                        key={section.id}
-                        type="button"
-                        onClick={() => openSection(section.id)}
-                        aria-current={on ? "page" : undefined}
-                        className={
-                          on
-                            ? "rounded-[var(--od-app-radius,10px)] bg-[var(--od-page)] px-3 py-2 text-[13px] font-semibold text-[var(--od-ink)] shadow-[0_0_0_1px_var(--od-border-strong)]"
-                            : "rounded-[var(--od-app-radius,10px)] px-3 py-2 text-[13px] font-medium text-[var(--od-ink-secondary)] hover:bg-[var(--od-surface-subtle)] hover:text-[var(--od-ink)]"
-                        }
-                      >
-                        {section.label}
-                      </button>
-                    );
-                  })}
+        <div className="space-y-4">
+          {groups.length > 1 && (
+            <nav aria-label={t.settings.title} className="border-b border-[var(--od-border)]">
+              <div className="-mb-px flex gap-1 overflow-x-auto [scrollbar-width:none]">
+                {groups.map((group) => {
+                  const on = group.id === activeGroup?.id;
+                  const Icon = group.icon;
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onClick={() => !on && openSection(group.sections[0].id)}
+                      aria-current={on ? "page" : undefined}
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 pb-3 pt-1 text-[13px] font-medium transition-colors",
+                        on
+                          ? "border-[var(--od-accent)] text-[var(--od-ink)]"
+                          : "border-transparent text-[var(--od-ink-secondary)] hover:border-[var(--od-border-strong)] hover:text-[var(--od-ink)]",
+                      )}
+                    >
+                      <Icon
+                        size={15}
+                        aria-hidden
+                        className={on ? "text-[var(--od-ink)]" : "text-[var(--od-ink-muted)]"}
+                      />
+                      {group.label}
+                      {group.sections.length > 1 && (
+                        <span className="od-tabular rounded-full bg-[var(--od-neutral-soft)] px-1.5 text-[11px] leading-[18px] text-[var(--od-ink-muted)]">
+                          {group.sections.length}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
-            </div>
-          ))}
-        </nav>
+            </nav>
+          )}
+          {/* A group with one section needs no second row, but its tab still labels the panel. */}
+          <TabsList
+            aria-label={activeGroup?.label}
+            className={(activeGroup?.sections.length ?? 0) < 2 ? "hidden" : undefined}
+          >
+            {activeGroup?.sections.map((section) => (
+              <TabsTrigger key={section.id} value={section.id}>
+                {section.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
         <div className="min-w-0">
           <TabsContent value="business">
             {form && (
