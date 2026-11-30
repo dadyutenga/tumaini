@@ -76,3 +76,34 @@ func TestAddPersonWithSignIn(t *testing.T) {
 	plain := clerk.call(t, http.MethodPost, "/api/v1/employees", map[string]any{"name": "No Login Yet", "phone": uniquePhone()}, "")
 	require.Equal(t, 201, plain.code, plain.raw)
 }
+
+// The Admin role is the owner's. Not even the owner gives it to a new account, to a new person's
+// sign-in, or to an existing account.
+func TestNobodyIsGivenTheAdminRole(t *testing.T) {
+	e := newEnv(t, defaultNow)
+	o := e.owner
+	admin := e.roleID(t, "admin")
+
+	user := o.call(t, http.MethodPost, "/api/v1/users", map[string]any{
+		"name": "Second Admin", "phone": uniquePhone(), "password": "second-admin-1", "role_id": admin,
+		"branch_ids": []string{e.branch},
+	}, "")
+	require.Equal(t, 403, user.code, user.raw)
+
+	person := o.call(t, http.MethodPost, "/api/v1/employees", map[string]any{
+		"name": "Admin Hopeful", "phone": uniquePhone(),
+		"login": map[string]any{"role_id": admin, "password": "kazi-mpya-2026"},
+	}, "")
+	require.Equal(t, 403, person.code, person.raw)
+	list := o.call(t, http.MethodGet, "/api/v1/employees?q="+url.QueryEscape("Admin Hopeful"), nil, "")
+	require.Equal(t, 200, list.code, list.raw)
+	require.Empty(t, asList(list.body["data"]))
+
+	_, staffID := e.user(t, "staff")
+	promote := o.call(t, http.MethodPut, "/api/v1/users/"+staffID, map[string]any{"role_id": admin}, "")
+	require.Equal(t, 403, promote.code, promote.raw)
+
+	// Manager and Staff are still given out as before.
+	_, managerID := e.user(t, "manager")
+	require.NotEmpty(t, managerID)
+}
