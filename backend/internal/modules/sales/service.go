@@ -168,8 +168,10 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in CreateIn) (i
 				if err != nil {
 					return err
 				}
-				raw, err := idem.Complete(ctx, tx, 409, offline.ConflictBody("day_closed",
-					"This business day is closed. An Admin can reopen it or post the sale on the next open day.",
+				// Not stored against the idempotency key: once the day is reopened, the same request
+				// from the device posts the sale instead of replaying this answer.
+				raw, err := json.Marshal(offline.ConflictBody("day_closed",
+					"This business day is closed. An Admin can reopen it, and the device will send the sale again.",
 					map[string]any{"approval_request_id": approvalID}))
 				status, body = 409, raw
 				return err
@@ -309,6 +311,12 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p *auth.Principal, in
 	v, err := s.completeSale(ctx, tx, p, saleID, *p.BranchID, date, cust, lines, applied, tot, change, strings.TrimSpace(in.ReceiptNo), in.DeviceID)
 	if err != nil {
 		return 0, nil, err
+	}
+	if in.ID != nil {
+		// A sale that once arrived on a closed day has now been posted.
+		if _, err := tx.Exec(ctx, `DELETE FROM app.offline_postponed WHERE id = $1 AND kind = 'sale'`, *in.ID); err != nil {
+			return 0, nil, err
+		}
 	}
 	v["origin"] = in.Origin
 	v["business_date"] = date
@@ -568,6 +576,14 @@ func (s *Service) price(ctx context.Context, tx pgx.Tx, p *auth.Principal, in Cr
 		if normalizeOrigin(in.Origin) == "offline" && it.UnitPrice != nil && it.UnitPrice.IsPositive() {
 			shown := money.Money(*it.UnitPrice)
 			if !shown.Equal(money.Money(sellPrice)) {
+				ok, err := s.recentPrice(ctx, tx, it.ProductID, shown, s.offlineTime(in))
+				if err != nil {
+					return nil, totals{}, err
+				}
+				if !ok {
+					return nil, totals{}, httpx.Conflict("price_not_allowed",
+						"The price on the device for "+name+" is not one this product has had. Sell it again online, or ask a manager to change the price.")
+				}
 				priceDiff = true
 			}
 			unit = shown
@@ -825,11 +841,40 @@ func (s *Service) bizDate(ctx context.Context, tx pgx.Tx) (string, error) {
 
 // saleDate is the trading day. An offline sale uses the moment it was made on the device.
 func (s *Service) saleDate(ctx context.Context, tx pgx.Tx, in CreateIn) (string, error) {
-	when := s.Clock.Now()
-	if normalizeOrigin(in.Origin) == "offline" && in.ClientCreatedAt != nil {
-		when = *in.ClientCreatedAt
+	return s.dateAt(ctx, tx, s.offlineTime(in))
+}
+
+// offlineClockSkew is how far ahead of the server a device clock may be before its time is ignored.
+const offlineClockSkew = 5 * time.Minute
+
+// offlineTime is when the sale was made: the device's time for an offline sale, unless that is in
+// the future (a wrong device clock), and the server's time otherwise.
+func (s *Service) offlineTime(in CreateIn) time.Time {
+	now := s.Clock.Now()
+	if normalizeOrigin(in.Origin) != "offline" || in.ClientCreatedAt == nil {
+		return now
 	}
-	return s.dateAt(ctx, tx, when)
+	if in.ClientCreatedAt.After(now.Add(offlineClockSkew)) {
+		return now
+	}
+	return *in.ClientCreatedAt
+}
+
+// offlinePriceWindow is how old a device's price list may be. A till that was offline, or kept an
+// older catalogue, may show a price changed since; a price the product never had is refused, so an
+// offline sale cannot set its own prices.
+const offlinePriceWindow = 30 * 24 * time.Hour
+
+// recentPrice reports whether the product sold at price in the window before when, or since.
+func (s *Service) recentPrice(ctx context.Context, tx pgx.Tx, productID uuid.UUID, price decimal.Decimal, when time.Time) (bool, error) {
+	var ok bool
+	err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM app.product_price_changes
+			 WHERE product_id = $1 AND effective_at >= $3::timestamptz
+			   AND (old_selling_price = $2 OR new_selling_price = $2))`,
+		productID, price, when.Add(-offlinePriceWindow)).Scan(&ok)
+	return ok, err
 }
 
 func (s *Service) dateAt(ctx context.Context, tx pgx.Tx, when time.Time) (string, error) {

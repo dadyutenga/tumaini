@@ -84,16 +84,72 @@ func TestOfflineSaleIntoClosedDay(t *testing.T) {
 	product := e.product(t, "Tape", "1500", "4", "500")
 	closed := e.owner.call(t, http.MethodPost, "/api/v1/day-closings", map[string]any{"counted_cash": "0"}, key())
 	require.Contains(t, []int{200, 201}, closed.code, closed.raw)
-	sale := e.owner.call(t, http.MethodPost, "/api/v1/sales", map[string]any{
-		"id": uuid.NewString(), "origin": "offline", "client_created_at": defaultNow.Format(time.RFC3339),
+	saleID := uuid.NewString()
+	body := map[string]any{
+		"id": saleID, "origin": "offline", "client_created_at": defaultNow.Format(time.RFC3339),
 		"items":    []map[string]any{{"product_id": product, "qty": "1"}},
 		"payments": []map[string]any{{"method": "cash", "money_account_id": cash, "amount": "1500"}},
-	}, key())
+	}
+	sale := e.owner.call(t, http.MethodPost, "/api/v1/sales", body, saleID)
 	require.Equal(t, 409, sale.code, sale.raw)
 	require.Equal(t, "day_closed", errCode(sale.body))
 	approvals := e.owner.call(t, http.MethodGet, "/api/v1/approvals?status=pending", nil, "")
 	require.Equal(t, 200, approvals.code, approvals.raw)
 	require.Contains(t, approvals.raw, "day_reopen")
+
+	// The device keeps sending the same request. Once the day is reopened it posts, on that day.
+	again := e.owner.call(t, http.MethodPost, "/api/v1/sales", body, saleID)
+	require.Equal(t, 409, again.code, again.raw)
+	reopen := e.owner.call(t, http.MethodPost, "/api/v1/day-closings/"+str(closed.data["id"])+"/reopen", map[string]any{"reason": "Offline sale came in late"}, "")
+	require.Equal(t, 200, reopen.code, reopen.raw)
+	posted := e.owner.call(t, http.MethodPost, "/api/v1/sales", body, saleID)
+	require.Equal(t, 201, posted.code, posted.raw)
+	require.Equal(t, saleID, str(posted.data["id"]))
+	require.Equal(t, defaultNow.In(time.FixedZone("EAT", 3*60*60)).Format("2006-01-02"), str(posted.data["business_date"]))
+}
+
+// A device may show a price the product had recently, because its catalogue can be older than the
+// last change. It may not show a price the product never had: a till does not set prices.
+func TestOfflinePriceMustBeOneTheProductHad(t *testing.T) {
+	e := newEnv(t, defaultNow)
+	cash := e.cashAccount(t)
+	product := e.product(t, "Charger", "5000", "10", "2000")
+	sell := func(price string) result {
+		t.Helper()
+		id := uuid.NewString()
+		return e.owner.call(t, http.MethodPost, "/api/v1/sales", map[string]any{
+			"id": id, "origin": "offline", "client_created_at": defaultNow.Format(time.RFC3339),
+			"items":    []map[string]any{{"product_id": product, "qty": "1", "unit_price": price}},
+			"payments": []map[string]any{{"method": "cash", "money_account_id": cash, "amount": price}},
+		}, id)
+	}
+	forged := sell("1000")
+	require.Equal(t, 409, forged.code, forged.raw)
+	require.Equal(t, "price_not_allowed", errCode(forged.body))
+
+	changed := e.operator(t).call(t, http.MethodPut, "/api/v1/products/"+product, map[string]any{
+		"sell_price": "6000", "reason": "New supplier price",
+	}, "")
+	require.Equal(t, 200, changed.code, changed.raw)
+	stale := sell("5000")
+	require.Equal(t, 201, stale.code, stale.raw)
+	require.True(t, dec(asList(stale.data["items"])[0]["unit_price"]).Equal(decimal.NewFromInt(5000)), stale.raw)
+}
+
+// A device clock that runs ahead does not date a sale in the future.
+func TestOfflineSaleFromAClockAheadIsDatedToday(t *testing.T) {
+	e := newEnv(t, defaultNow)
+	cash := e.cashAccount(t)
+	product := e.product(t, "Earbuds", "15000", "5", "9000")
+	id := uuid.NewString()
+	res := e.owner.call(t, http.MethodPost, "/api/v1/sales", map[string]any{
+		"id": id, "origin": "offline", "client_created_at": defaultNow.Add(72 * time.Hour).Format(time.RFC3339),
+		"items":    []map[string]any{{"product_id": product, "qty": "1"}},
+		"payments": []map[string]any{{"method": "cash", "money_account_id": cash, "amount": "15000"}},
+	}, id)
+	require.Equal(t, 201, res.code, res.raw)
+	today := defaultNow.In(time.FixedZone("EAT", 3*60*60)).Format("2006-01-02")
+	require.Equal(t, today, str(res.data["business_date"]))
 }
 
 func TestReceiptBlockBelongsToDevice(t *testing.T) {
