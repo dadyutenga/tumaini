@@ -30,6 +30,21 @@ import { useI18n } from "@/features/i18n/i18n";
 import { fmt, plural } from "@/features/i18n/format";
 import { activeLocale, activeT } from "@/features/i18n/active";
 import { useSearchBox } from "@/hooks/useSearchBox";
+import {
+  ACCOUNTS_KEY,
+  CACHE_KEY,
+  CATALOG_KEY,
+  CUSTOMERS_KEY,
+  DRAFT_KEY,
+  QUEUE_KEY,
+  afterSendFailed,
+  loadCatalog,
+  offlineSale,
+  readStorage,
+  writeStorage,
+  type OfflineSale,
+} from "@/features/pos/offline";
+import { OfflineQueueDialog } from "@/features/pos/OfflineQueueDialog";
 
 interface CartLine {
   product: Product;
@@ -53,34 +68,6 @@ interface HeldCart {
   created_at: string;
   cart: { customer_id: string | null; items: { product_id: string; qty: string }[] };
 }
-interface OfflineSale {
-  idempotencyKey: string;
-  createdAt: string;
-  total: number;
-  payload: Record<string, unknown>;
-}
-
-const DRAFT_KEY = "bms-pos-draft-v1";
-const CACHE_KEY = "bms-pos-products-v1";
-const QUEUE_KEY = "bms-pos-offline-queue-v1";
-
-function readStorage<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeStorage(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* ignore quota errors */
-  }
-}
-
 export default function Pos() {
   const { t, locale } = useI18n();
   const { can, canAny, limit, me } = useAuth();
@@ -94,6 +81,15 @@ export default function Pos() {
     { enabled: canViewCustomers },
   );
   const categories = useGet<Category[]>("/categories");
+  // Kept on the device, so cash sales and credit customers work without a connection.
+  useEffect(() => {
+    if (accounts.data) writeStorage(ACCOUNTS_KEY, accounts.data);
+  }, [accounts.data]);
+  useEffect(() => {
+    if (customers.data) writeStorage(CUSTOMERS_KEY, customers.data);
+  }, [customers.data]);
+  const accountList = accounts.data ?? readStorage<MoneyAccount[]>(ACCOUNTS_KEY, []);
+  const customerList = customers.data ?? readStorage<Customer[]>(CUSTOMERS_KEY, []);
 
   const [online, setOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
@@ -138,33 +134,47 @@ export default function Pos() {
     writeStorage(DRAFT_KEY, cart);
   }, [cart]);
 
-  // Monitor online/offline state and auto-sync queued offline sales.
-  const syncOfflineSales = useCallback(async () => {
-    const queue = readStorage<OfflineSale[]>(QUEUE_KEY, []);
-    if (queue.length === 0 || !navigator.onLine) return;
-    setSyncing(true);
-    const remaining: OfflineSale[] = [];
-    let synced = 0;
-    for (const item of queue) {
-      try {
-        await api.post("/sales", item.payload, { idempotencyKey: item.idempotencyKey });
-        synced++;
-      } catch {
-        remaining.push(item);
+  const [queueOpen, setQueueOpen] = useState(false);
+  // Sends the sales kept on this device. A sale the server refused stays, with the reason, until
+  // someone sends it again by hand or removes it; anything else is tried again later.
+  const syncOfflineSales = useCallback(
+    async (retryRefused = false) => {
+      const queue = readStorage<OfflineSale[]>(QUEUE_KEY, []);
+      if (queue.length === 0 || !navigator.onLine) return;
+      setSyncing(true);
+      const remaining: OfflineSale[] = [];
+      let synced = 0;
+      for (const item of queue) {
+        if (item.state === "refused" && !retryRefused) {
+          remaining.push(item);
+          continue;
+        }
+        try {
+          await api.post("/sales", item.payload, { idempotencyKey: item.idempotencyKey });
+          synced++;
+        } catch (error) {
+          remaining.push(afterSendFailed(item, error));
+        }
       }
-    }
-    writeStorage(QUEUE_KEY, remaining);
-    setOfflineQueue(remaining);
-    setSyncing(false);
-    if (synced > 0) {
-      // Read the language when the message is shown, so switching it does not restart the sync.
-      const text = plural(activeLocale(), synced, activeT().pos.syncedSales);
-      toast.success(fmt(text, { count: synced }));
-      void queryClient.invalidateQueries({
-        predicate: (q) => /^\/(sales|products|stock|customers|money)/.test(String(q.queryKey[0])),
-      });
-    }
-  }, [queryClient]);
+      writeStorage(QUEUE_KEY, remaining);
+      setOfflineQueue(remaining);
+      setSyncing(false);
+      if (synced > 0) {
+        // Read the language when the message is shown, so switching it does not restart the sync.
+        const text = plural(activeLocale(), synced, activeT().pos.syncedSales);
+        toast.success(fmt(text, { count: synced }));
+        void queryClient.invalidateQueries({
+          predicate: (q) => /^\/(sales|products|stock|customers|money)/.test(String(q.queryKey[0])),
+        });
+      }
+    },
+    [queryClient],
+  );
+  const removeQueued = (key: string) => {
+    const next = readStorage<OfflineSale[]>(QUEUE_KEY, []).filter((q) => q.idempotencyKey !== key);
+    writeStorage(QUEUE_KEY, next);
+    setOfflineQueue(next);
+  };
 
   useEffect(() => {
     const onOnline = () => {
@@ -174,11 +184,30 @@ export default function Pos() {
     const onOffline = () => setOnline(false);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    // Sales left from an earlier visit, and ones waiting for a closed day, are tried again.
+    void syncOfflineSales();
+    const timer = window.setInterval(() => void syncOfflineSales(), 60_000);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.clearInterval(timer);
     };
   }, [syncOfflineSales]);
+
+  // The whole catalogue this person may sell, for searching and selling without a connection.
+  const canSellHere = can("shop.sale.create");
+  useEffect(() => {
+    if (!online || !canSellHere) return;
+    let stale = false;
+    loadCatalog()
+      .then((list) => {
+        if (!stale && list.length > 0) writeStorage(CATALOG_KEY, list);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [online, canSellHere]);
 
   // Default product tiles + cached offline fallback.
   const results = useQuery({
@@ -200,15 +229,18 @@ export default function Pos() {
 
   const tiles = useMemo(() => {
     if (online && results.data) return results.data;
-    const cached = readStorage<Product[]>(CACHE_KEY, []);
-    return cached.filter(
-      (p) =>
-        (!categoryId || p.category_id === categoryId) &&
-        (!debounced ||
-          p.name.toLowerCase().includes(debounced.toLowerCase()) ||
-          p.sku.toLowerCase().includes(debounced.toLowerCase()) ||
-          (p.barcode ?? "").includes(debounced)),
-    );
+    const catalog = readStorage<Product[]>(CATALOG_KEY, []);
+    const cached = catalog.length > 0 ? catalog : readStorage<Product[]>(CACHE_KEY, []);
+    return cached
+      .filter(
+        (p) =>
+          (!categoryId || p.category_id === categoryId) &&
+          (!debounced ||
+            p.name.toLowerCase().includes(debounced.toLowerCase()) ||
+            p.sku.toLowerCase().includes(debounced.toLowerCase()) ||
+            (p.barcode ?? "").includes(debounced)),
+      )
+      .slice(0, 48);
   }, [online, results.data, categoryId, debounced]);
 
   // Support `/pos?add=:productId` from Staff Products catalog [Sell] button.
@@ -257,8 +289,8 @@ export default function Pos() {
   }, [cart, customerId, discountType, discountValue, dueDate, payments]);
 
   const activeCashAccounts = useMemo(
-    () => (accounts.data ?? []).filter((a) => a.type === "cash" && a.is_active),
-    [accounts.data],
+    () => accountList.filter((a) => a.type === "cash" && a.is_active),
+    [accountList],
   );
   const defaultCashAccountId = activeCashAccounts[0]?.id ?? "";
 
@@ -267,7 +299,7 @@ export default function Pos() {
     0,
   );
   const total = online ? toNumber(preview.data?.total) : offlineSubtotal;
-  const selectedCustomer = (customers.data ?? []).find((c) => c.id === customerId);
+  const selectedCustomer = customerList.find((c) => c.id === customerId);
 
   const paymentTotal = payments.reduce((sum, p, idx) => {
     if (payments.length === 1 && idx === 0 && p.amount === "") return total;
@@ -383,15 +415,7 @@ export default function Pos() {
     };
 
     if (!online) {
-      const next: OfflineSale[] = [
-        ...offlineQueue,
-        {
-          idempotencyKey: idempotencyKey.current,
-          createdAt: new Date().toISOString(),
-          total,
-          payload,
-        },
-      ];
+      const next: OfflineSale[] = [...offlineQueue, offlineSale(payload, cart, total)];
       writeStorage(QUEUE_KEY, next);
       setOfflineQueue(next);
       setCart([]);
@@ -461,8 +485,12 @@ export default function Pos() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!online || syncing}
-                onClick={() => void syncOfflineSales()}
+                className={
+                  offlineQueue.some((q) => q.state === "refused")
+                    ? "border-[var(--od-bad)] text-[var(--od-bad)]"
+                    : undefined
+                }
+                onClick={() => setQueueOpen(true)}
               >
                 <RefreshCw size={13} /> {fmt(t.pos.syncOffline, { count: offlineQueue.length })}
               </Button>
@@ -796,8 +824,8 @@ export default function Pos() {
                   onChange={(e) => setCustomerId(e.target.value)}
                 >
                   <option value="">{t.common.walkIn}</option>
-                  {customers.data
-                    ?.filter((c) => !c.is_walk_in && c.is_active)
+                  {customerList
+                    .filter((c) => !c.is_walk_in && c.is_active)
                     .map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -897,9 +925,7 @@ export default function Pos() {
               </Button>
             </div>
             {payments.map((p, idx) => {
-              const methodAccounts = (accounts.data ?? []).filter(
-                (a) => a.type === p.method && a.is_active,
-              );
+              const methodAccounts = accountList.filter((a) => a.type === p.method && a.is_active);
               const showAccountPicker = p.method !== "cash" || methodAccounts.length > 1;
               return (
                 <div
@@ -1106,6 +1132,15 @@ export default function Pos() {
       </FormDialog>
 
       {receipt && <ReceiptDialog sale={receipt} onClose={() => setReceipt(null)} />}
+      <OfflineQueueDialog
+        open={queueOpen}
+        onOpenChange={setQueueOpen}
+        queue={offlineQueue}
+        online={online}
+        syncing={syncing}
+        onSend={() => void syncOfflineSales(true)}
+        onRemove={removeQueued}
+      />
     </>
   );
 }
