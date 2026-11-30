@@ -1,17 +1,34 @@
-import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
-import { Eye, KeyRound, Plus, Printer, Trash2, Upload, UserX } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, useParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  Eye,
+  KeyRound,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Printer,
+  Trash2,
+  Upload,
+  UserX,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   DataGrid,
   Field,
   FormDialog,
   MetaGrid,
   NativeSelect,
-  PageHeader,
   SectionCard,
   StatusBadge,
 } from "@/components/shared/kit";
@@ -20,12 +37,29 @@ import { FilePreviewDialog } from "@/components/shared/FilePreview";
 import { RecordHistoryTab } from "@/components/shared/RecordHistoryTab";
 import { AttachmentsSection } from "@/components/shared/AttachmentsSection";
 import { useAuth } from "@/features/auth/auth";
-import { useBusinessName } from "@/features/business/BusinessBadges";
+import { BusinessBadges, useBusinessName } from "@/features/business/BusinessBadges";
 import { useBusiness } from "@/features/business/useBusiness";
+import {
+  DEFAULT_POSITION,
+  isPosition,
+  positionLabel,
+  positionOf,
+  roleForPosition,
+  roleLabel,
+  type RoleOption,
+} from "@/features/people/positions";
+import {
+  PositionSelect,
+  SignInReady,
+  TemporaryPasswordField,
+  type LoginOut,
+  type SignedIn,
+} from "@/features/people/SignIn";
 import type { BusinessCode } from "@/types";
 import { errorMessage, useGet, useWrite } from "@/hooks/useApi";
 import { session } from "@/lib/api";
 import { formatDate, formatMoney, today } from "@/lib/formatters";
+import { temporaryPassword } from "@/lib/temporaryPassword";
 import { useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/features/i18n/i18n";
 import { fmt } from "@/features/i18n/format";
@@ -52,11 +86,8 @@ interface EmployeeDetailData {
   emergency_contact_phone?: string | null;
   business_unit?: BusinessCode;
   user_id?: string | null;
-}
-
-interface Option {
-  id: string;
-  name: string;
+  role_name?: string | null;
+  role_slug?: string | null;
 }
 
 interface LeaveBal {
@@ -133,6 +164,25 @@ interface StatementRes {
   };
 }
 
+/** The first letters of the first and last name, for the profile badge. */
+function initials(name: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? [words[0], words[words.length - 1]] : words;
+  return letters.map((w) => w[0]?.toUpperCase() ?? "").join("");
+}
+
+/** One fact in the strip under the profile header. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--od-ink-muted)]">
+        {label}
+      </dt>
+      <dd className="mt-1 truncate text-[13px] text-[var(--od-ink)]">{children}</dd>
+    </div>
+  );
+}
+
 export default function EmployeeDetail() {
   const { t } = useI18n();
   const { id } = useParams();
@@ -140,14 +190,16 @@ export default function EmployeeDetail() {
   const qc = useQueryClient();
 
   const canManage = can("hr.employee.manage");
+  const canManageUsers = can("security.user.manage");
   const canViewComp = canAny("hr.compensation.view", "hr.compensation.manage");
   const canManageComp = can("hr.compensation.manage");
   const canManageAdj = canAny("hr.compensation.manage", "hr.payroll.manage");
   const canViewLoans = canAny("hr.compensation.view", "hr.compensation.manage", "hr.payroll.view");
   const canViewStatement = canAny("hr.compensation.view", "hr.payroll.view");
+  const showPay = canViewComp || canManageAdj || canViewStatement;
 
   const emp = useGet<EmployeeDetailData>(`/employees/${id}`, undefined, { enabled: Boolean(id) });
-  const roles = useGet<Option[]>("/roles", undefined, { enabled: can("security.user.manage") });
+  const roles = useGet<RoleOption[]>("/roles", undefined, { enabled: canManageUsers });
   const leaveBal = useGet<LeaveBal[]>(`/employees/${id}/leave-balance`, undefined, {
     enabled: Boolean(id) && canAny("hr.employee.view", "hr.employee.manage", "hr.leave.approve"),
   });
@@ -165,6 +217,16 @@ export default function EmployeeDetail() {
   const statement = useGet<StatementRes>(`/employees/${id}/statement`, undefined, {
     enabled: Boolean(id) && canViewStatement,
   });
+
+  const [tab, setTab] = useState("overview");
+  // The statement is on the Pay tab; printing opens that tab first.
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    if (printing && tab === "pay") {
+      window.print();
+      setPrinting(false);
+    }
+  }, [printing, tab]);
 
   const [editing, setEditing] = useState(false);
   const [updateComp, setUpdateComp] = useState(false);
@@ -190,10 +252,10 @@ export default function EmployeeDetail() {
   const [loginForm, setLoginForm] = useState({
     phone: "",
     email: "",
+    position: DEFAULT_POSITION,
     password: "",
-    role_id: "",
-    language: "en",
   });
+  const [ready, setReady] = useState<SignedIn | null>(null);
 
   const [termOpen, setTermOpen] = useState(false);
   const [termForm, setTermForm] = useState({ date: today(), reason: "" });
@@ -233,11 +295,6 @@ export default function EmployeeDetail() {
         compensation_reason: "",
       });
       setUpdateComp(false);
-      setLoginForm((l) => ({
-        ...l,
-        phone: emp.data?.phone ?? "",
-        email: emp.data?.email ?? "",
-      }));
     }
   }, [emp.data]);
 
@@ -253,21 +310,45 @@ export default function EmployeeDetail() {
     }
   }, [allowancesRes.data]);
 
+  /**
+   * The sign-in role that goes with a position, when it differs from the one the person has.
+   * Only Manager and Staff map to a role, and an Admin's role is never changed from here.
+   */
+  function roleChangeFor(position: string) {
+    const current = emp.data;
+    if (!current?.user_id || !canManageUsers || !isPosition(position)) return undefined;
+    if (current.role_slug === "admin") return undefined;
+    const role = roleForPosition(roles.data, position);
+    return role && role.slug !== current.role_slug ? role : undefined;
+  }
+
+  const syncRole = useWrite<{ role_id: string }, unknown>(
+    "PUT",
+    () => `/users/${emp.data?.user_id}`,
+    { invalidate: [`/employees/${id}`, "/employees", "/users"] },
+  );
+
   const updateEmp = useWrite<Record<string, unknown>, unknown>("PUT", `/employees/${id}`, {
     invalidate: [`/employees/${id}`, "/employees"],
     success: t.hr.employeeUpdated,
     onSuccess: () => {
       setEditing(false);
       setUpdateComp(false);
+      const role = roleChangeFor(form.position);
+      if (role) syncRole.mutate({ role_id: role.id });
     },
   });
 
-  const createLogin = useWrite<typeof loginForm, unknown>("POST", `/employees/${id}/user`, {
-    invalidate: [`/employees/${id}`, "/users"],
-    success: t.hr.userLoginCreatedAndLinked,
-    onSuccess: () => {
+  const createLogin = useWrite<Record<string, unknown>, LoginOut>("POST", `/employees/${id}/user`, {
+    invalidate: [`/employees/${id}`, "/employees", "/users"],
+    onSuccess: (made) => {
       setLoginOpen(false);
-      setLoginForm((l) => ({ ...l, password: "" }));
+      setReady({
+        name: emp.data?.name ?? "",
+        login: made.phone || made.email || loginForm.phone || loginForm.email,
+        role: positionLabel(t, loginForm.position),
+        password: loginForm.password,
+      });
     },
   });
 
@@ -333,82 +414,213 @@ export default function EmployeeDetail() {
 
   if (emp.isLoading || !emp.data) return <PageLoader />;
   const e = emp.data;
+  const canGiveSignIn = canManageUsers && !e.user_id && e.status !== "terminated";
+  const canTerminate = canManage && e.status !== "terminated";
+  const position = positionLabel(t, e.position) || e.position_name || "";
+
+  function openSignIn() {
+    setLoginForm({
+      phone: e.phone ?? "",
+      email: e.email ?? "",
+      position: positionOf(e.position),
+      password: temporaryPassword(),
+    });
+    setLoginOpen(true);
+  }
+
+  const leaveNow = leaveBal.data?.[0];
+  const totals = statement.data?.totals;
+  const summary = [
+    canViewComp && (
+      <StatCard key="salary" label={t.hr.monthlyBasicSalary} value={formatMoney(e.base_pay)} />
+    ),
+    canViewStatement && totals && (
+      <StatCard key="paid" label={t.common.paid} value={formatMoney(totals.paid)} tone="good" />
+    ),
+    canViewStatement && totals && Number(totals.loan_balance) > 0 && (
+      <StatCard
+        key="advance"
+        label={t.hr.advanceBalance}
+        value={formatMoney(totals.loan_balance)}
+        tone="bad"
+      />
+    ),
+    leaveNow && (
+      <StatCard
+        key="leave"
+        label={fmt(t.hr.leaveLeft, { type: leaveNow.name ?? leaveNow.leave_type ?? t.hr.leave })}
+        value={leaveNow.remaining}
+      />
+    ),
+  ].filter(Boolean);
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        backTo="/people"
-        backLabel={t.common.people}
-        title={`${e.name} (${e.employee_no})`}
-        description={`${e.position || e.position_name || t.hr.noPosition}${e.branch_name ? ` · ${e.branch_name}` : ""}`}
-        badge={<StatusBadge value={e.status} />}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {canViewStatement && (
-              <Button variant="outline" size="sm" onClick={() => window.print()}>
-                <Printer size={14} /> {t.common.printStatement}
-              </Button>
-            )}
-            {can("security.user.manage") && !e.user_id && e.status !== "terminated" && (
-              <Button variant="outline" size="sm" onClick={() => setLoginOpen(true)}>
-                <KeyRound size={14} /> {t.hr.createLogin}
+      <Link
+        to="/people"
+        className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--od-ink-muted)] transition-colors hover:text-[var(--od-ink)]"
+      >
+        <ArrowLeft size={13} aria-hidden />
+        <span>{t.common.people}</span>
+      </Link>
+
+      <section className="od-card overflow-hidden">
+        <div className="flex flex-col gap-5 p-6 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 items-center gap-4">
+            <div
+              aria-hidden
+              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--od-neutral-soft)] text-lg font-semibold text-[var(--od-ink)]"
+            >
+              {initials(e.name)}
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="od-page-title truncate text-[var(--od-ink)]">{e.name}</h1>
+                <StatusBadge value={e.status} />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--od-ink-secondary)]">
+                <span className="od-mono">{e.employee_no}</span>
+                <span aria-hidden>·</span>
+                <span className="font-medium text-[var(--od-ink)]">
+                  {position || t.hr.noPosition}
+                </span>
+                {e.business_unit && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <BusinessBadges units={[e.business_unit]} />
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {canGiveSignIn && (
+              <Button size="sm" onClick={openSignIn}>
+                <KeyRound size={14} aria-hidden /> {t.hr.giveSignIn}
               </Button>
             )}
             {canManage && (
-              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-                {t.hr.editProfile}
+              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+                <Pencil size={14} aria-hidden /> {t.hr.editProfile}
               </Button>
             )}
-            {canManage && e.status !== "terminated" && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-[var(--od-bad)] hover:text-[var(--od-bad)]"
-                onClick={() => setTermOpen(true)}
-              >
-                <UserX size={14} /> {t.hr.terminate}
-              </Button>
+            {(canViewStatement || canTerminate) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline" aria-label={t.common.more}>
+                    <MoreHorizontal size={14} aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {canViewStatement && (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setTab("pay");
+                        setPrinting(true);
+                      }}
+                    >
+                      <Printer size={14} aria-hidden /> {t.common.printStatement}
+                    </DropdownMenuItem>
+                  )}
+                  {canViewStatement && canTerminate && <DropdownMenuSeparator />}
+                  {canTerminate && (
+                    <DropdownMenuItem
+                      className="text-[var(--od-bad)] focus:text-[var(--od-bad)]"
+                      onSelect={() => setTermOpen(true)}
+                    >
+                      <UserX size={14} aria-hidden /> {t.hr.terminate}
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </div>
-        }
-      />
+        </div>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-[var(--od-border)] bg-[var(--od-surface-subtle)] px-6 py-4 sm:grid-cols-3 lg:grid-cols-5">
+          <Fact label={t.common.phone}>
+            <span className="od-mono">{e.phone || "-"}</span>
+          </Fact>
+          <Fact label={t.common.email}>{e.email || "-"}</Fact>
+          <Fact label={t.common.location}>{e.branch_name || "-"}</Fact>
+          <Fact label={t.hr.hired}>{e.hire_date ? formatDate(e.hire_date) : "-"}</Fact>
+          <Fact label={t.hr.signInTitle}>
+            {e.user_id ? (
+              <span className="inline-flex items-center gap-1.5">
+                <KeyRound size={12} className="text-[var(--od-good)]" aria-hidden />
+                {roleLabel(t, e.role_slug, e.role_name) || t.hr.activeLogin}
+              </span>
+            ) : (
+              <span className="text-[var(--od-ink-muted)]">{t.hr.noLogin}</span>
+            )}
+          </Fact>
+        </dl>
+      </section>
 
-      <Tabs defaultValue="profile">
-        <TabsList className="mb-4 flex flex-wrap">
-          <TabsTrigger value="profile">{t.hr.profileStatement}</TabsTrigger>
-          {(canViewComp || canManageAdj) && (
-            <TabsTrigger value="salary">{t.hr.allowancesBonuses}</TabsTrigger>
-          )}
+      {summary.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{summary}</div>
+      )}
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList className="mb-4">
+          <TabsTrigger value="overview">{t.common.overview}</TabsTrigger>
+          {showPay && <TabsTrigger value="pay">{t.common.pay}</TabsTrigger>}
           <TabsTrigger value="leave">{t.hr.leaveAdvances}</TabsTrigger>
-          <TabsTrigger value="documents">{t.hr.documentsAttachments}</TabsTrigger>
+          <TabsTrigger value="documents">{t.common.documents}</TabsTrigger>
           <TabsTrigger value="history">{t.common.history}</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="profile" className="space-y-6">
-          <div className="grid gap-4 md:grid-cols-2">
-            <SectionCard title={t.hr.contactEmployment}>
+        <TabsContent value="overview" className="grid gap-4 lg:grid-cols-2">
+          <SectionCard title={t.common.details}>
+            <MetaGrid
+              className="lg:grid-cols-2"
+              items={[
+                { label: t.hr.position, value: position || "-" },
+                {
+                  label: t.business.business,
+                  value: e.business_unit ? businessName(e.business_unit) : "-",
+                },
+                { label: t.hr.hireDate, value: e.hire_date ? formatDate(e.hire_date) : "-" },
+                ...(e.terminated_on
+                  ? [{ label: t.hr.terminationDate, value: formatDate(e.terminated_on) }]
+                  : []),
+                {
+                  label: t.hr.emergencyContact,
+                  value:
+                    [e.emergency_contact, e.emergency_contact_phone].filter(Boolean).join(" · ") ||
+                    "-",
+                },
+              ]}
+            />
+          </SectionCard>
+
+          <SectionCard
+            title={t.hr.signInTitle}
+            actions={
+              canGiveSignIn ? (
+                <Button size="sm" variant="outline" onClick={openSignIn}>
+                  <KeyRound size={14} aria-hidden /> {t.hr.giveSignIn}
+                </Button>
+              ) : undefined
+            }
+          >
+            {e.user_id ? (
               <MetaGrid
+                className="lg:grid-cols-2"
                 items={[
-                  { label: t.common.phone, value: e.phone || "-" },
-                  { label: t.common.email, value: e.email || "-" },
-                  { label: t.hr.position, value: e.position || e.position_name || "-" },
-                  {
-                    label: t.business.business,
-                    value: e.business_unit ? businessName(e.business_unit) : "-",
-                  },
-                  { label: t.hr.hireDate, value: e.hire_date ? formatDate(e.hire_date) : "-" },
-                  {
-                    label: t.hr.emergencyContact,
-                    value:
-                      [e.emergency_contact, e.emergency_contact_phone]
-                        .filter(Boolean)
-                        .join(" · ") || "-",
-                  },
-                  { label: t.hr.systemLogin, value: e.user_id ? t.hr.linked : t.common.notLinked },
+                  { label: t.common.role, value: roleLabel(t, e.role_slug, e.role_name) || "-" },
+                  { label: t.common.status, value: t.hr.activeLogin },
                 ]}
               />
-            </SectionCard>
+            ) : (
+              <p className="text-[13px] leading-[1.5] text-[var(--od-ink-secondary)]">
+                {t.hr.noSignInYet}
+              </p>
+            )}
+          </SectionCard>
+        </TabsContent>
 
+        {showPay && (
+          <TabsContent value="pay" className="space-y-6">
             {canViewComp && (
               <SectionCard title={t.hr.compensationPayoutDetails}>
                 <MetaGrid
@@ -436,138 +648,18 @@ export default function EmployeeDetail() {
                         "-"
                       ),
                     },
-                    ...(statement.data?.totals?.loan_balance
-                      ? [
-                          {
-                            label: t.hr.advanceBalance,
-                            value: (
-                              <span className="od-tabular font-semibold text-[var(--od-warning)]">
-                                {formatMoney(statement.data.totals.loan_balance)}
-                              </span>
-                            ),
-                          },
-                        ]
-                      : []),
                   ]}
                 />
               </SectionCard>
             )}
-          </div>
 
-          {canViewStatement && statement.data && (
-            <div className="space-y-5">
-              {statement.data.totals && (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <StatCard
-                    label={t.common.gross}
-                    value={formatMoney(statement.data.totals.gross)}
-                  />
-                  <StatCard
-                    label={t.common.deductions}
-                    value={formatMoney(statement.data.totals.deductions)}
-                  />
-                  <StatCard
-                    label={t.hr.netPay}
-                    value={formatMoney(statement.data.totals.net)}
-                    tone="good"
-                  />
-                  <StatCard label={t.common.paid} value={formatMoney(statement.data.totals.paid)} />
-                </div>
-              )}
-
-              <div className="space-y-2.5">
-                <h3 className="od-section-title">{t.hr.payslips}</h3>
-                <DataGrid
-                  rows={statement.data.payslips ?? []}
-                  rowKey={(p) => p.id}
-                  empty={t.hr.noPayslipsInThisPeriod}
-                  columns={[
-                    {
-                      header: t.hr.payslip,
-                      cell: (p) => <span className="od-mono">{p.number || "-"}</span>,
-                    },
-                    {
-                      header: t.common.period,
-                      cell: (p) => (
-                        <span className="od-mono">
-                          {p.period_year}-{String(p.period_month).padStart(2, "0")}
-                        </span>
-                      ),
-                    },
-                    {
-                      header: t.common.gross,
-                      align: "right",
-                      cell: (p) => <span className="od-tabular">{formatMoney(p.gross)}</span>,
-                    },
-                    {
-                      header: t.common.deductions,
-                      align: "right",
-                      cell: (p) => (
-                        <span className="od-tabular">{formatMoney(p.total_deductions)}</span>
-                      ),
-                    },
-                    {
-                      header: t.common.net,
-                      align: "right",
-                      cell: (p) => (
-                        <span className="od-tabular font-semibold text-[var(--od-ink)]">
-                          {formatMoney(p.net)}
-                        </span>
-                      ),
-                    },
-                    { header: t.common.status, cell: (p) => <StatusBadge value={p.run_status} /> },
-                  ]}
-                />
-              </div>
-
-              {(statement.data.payments?.length ?? 0) > 0 && (
-                <div className="space-y-2.5">
-                  <h3 className="od-section-title">{t.common.payments}</h3>
-                  <DataGrid
-                    rows={statement.data.payments ?? []}
-                    rowKey={(p) => p.id}
-                    columns={[
-                      {
-                        header: t.common.number,
-                        cell: (p) => <span className="od-mono">{p.number}</span>,
-                      },
-                      { header: t.common.date, cell: (p) => formatDate(p.payment_date) },
-                      {
-                        header: t.common.method,
-                        cell: (p) => (
-                          <span className="capitalize">
-                            {statusLabel(t, p.method ?? "payment")}
-                            {p.reference ? ` · ${p.reference}` : ""}
-                          </span>
-                        ),
-                      },
-                      {
-                        header: t.common.amount,
-                        align: "right",
-                        cell: (p) => (
-                          <span className="od-tabular font-medium text-[var(--od-ink)]">
-                            {formatMoney(p.amount)}
-                          </span>
-                        ),
-                      },
-                      { header: t.common.status, cell: (p) => <StatusBadge value={p.status} /> },
-                    ]}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-        </TabsContent>
-
-        {(canViewComp || canManageAdj) && (
-          <TabsContent value="salary" className="space-y-6">
             {canManageAdj && (
               <SectionCard
                 title={t.hr.oneOffBonusOrDeduction}
                 subtitle={t.hr.includedAutomaticallyInTheNext}
                 actions={
                   <Button size="sm" onClick={() => setAdjOpen(true)}>
-                    <Plus size={14} /> {t.hr.addBonusDeduction}
+                    <Plus size={14} aria-hidden /> {t.hr.addBonusDeduction}
                   </Button>
                 }
               >
@@ -592,7 +684,7 @@ export default function EmployeeDetail() {
                           ])
                         }
                       >
-                        <Plus size={14} /> {t.hr.addAllowance}
+                        <Plus size={14} aria-hidden /> {t.hr.addAllowance}
                       </Button>
                       <Button
                         size="sm"
@@ -668,12 +760,13 @@ export default function EmployeeDetail() {
                             type="button"
                             size="icon"
                             variant="ghost"
+                            aria-label={t.common.delete}
                             className="h-8 w-8 text-[var(--od-bad)] hover:text-[var(--od-bad)]"
                             onClick={() =>
                               setAllowances((prev) => prev.filter((_, i) => i !== idx))
                             }
                           >
-                            <Trash2 size={14} />
+                            <Trash2 size={14} aria-hidden />
                           </Button>
                         )}
                       </div>
@@ -681,6 +774,106 @@ export default function EmployeeDetail() {
                   </div>
                 )}
               </SectionCard>
+            )}
+
+            {canViewStatement && statement.data && (
+              <div className="space-y-5">
+                {totals && (
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <StatCard label={t.common.gross} value={formatMoney(totals.gross)} />
+                    <StatCard label={t.common.deductions} value={formatMoney(totals.deductions)} />
+                    <StatCard label={t.hr.netPay} value={formatMoney(totals.net)} tone="good" />
+                    <StatCard label={t.common.paid} value={formatMoney(totals.paid)} />
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  <h3 className="od-section-title">{t.hr.payslips}</h3>
+                  <DataGrid
+                    rows={statement.data.payslips ?? []}
+                    rowKey={(p) => p.id}
+                    empty={t.hr.noPayslipsInThisPeriod}
+                    columns={[
+                      {
+                        header: t.hr.payslip,
+                        cell: (p) => <span className="od-mono">{p.number || "-"}</span>,
+                      },
+                      {
+                        header: t.common.period,
+                        cell: (p) => (
+                          <span className="od-mono">
+                            {p.period_year}-{String(p.period_month).padStart(2, "0")}
+                          </span>
+                        ),
+                      },
+                      {
+                        header: t.common.gross,
+                        align: "right",
+                        cell: (p) => <span className="od-tabular">{formatMoney(p.gross)}</span>,
+                      },
+                      {
+                        header: t.common.deductions,
+                        align: "right",
+                        cell: (p) => (
+                          <span className="od-tabular">{formatMoney(p.total_deductions)}</span>
+                        ),
+                      },
+                      {
+                        header: t.common.net,
+                        align: "right",
+                        cell: (p) => (
+                          <span className="od-tabular font-semibold text-[var(--od-ink)]">
+                            {formatMoney(p.net)}
+                          </span>
+                        ),
+                      },
+                      {
+                        header: t.common.status,
+                        cell: (p) => <StatusBadge value={p.run_status} />,
+                      },
+                    ]}
+                  />
+                </div>
+
+                {(statement.data.payments?.length ?? 0) > 0 && (
+                  <div className="space-y-2.5">
+                    <h3 className="od-section-title">{t.common.payments}</h3>
+                    <DataGrid
+                      rows={statement.data.payments ?? []}
+                      rowKey={(p) => p.id}
+                      columns={[
+                        {
+                          header: t.common.number,
+                          cell: (p) => <span className="od-mono">{p.number}</span>,
+                        },
+                        { header: t.common.date, cell: (p) => formatDate(p.payment_date) },
+                        {
+                          header: t.common.method,
+                          cell: (p) => (
+                            <span className="capitalize">
+                              {statusLabel(t, p.method ?? "payment")}
+                              {p.reference ? ` · ${p.reference}` : ""}
+                            </span>
+                          ),
+                        },
+                        {
+                          header: t.common.amount,
+                          align: "right",
+                          cell: (p) => (
+                            <span className="od-tabular font-medium text-[var(--od-ink)]">
+                              {formatMoney(p.amount)}
+                            </span>
+                          ),
+                        },
+                        {
+                          header: t.common.status,
+                          cell: (p) => <StatusBadge value={p.status} />,
+                        },
+                      ]}
+                    />
+                  </div>
+                )}
+              </div>
             )}
           </TabsContent>
         )}
@@ -793,7 +986,7 @@ export default function EmployeeDetail() {
                     onChange={(ev) => setDocName(ev.target.value)}
                   />
                   <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--od-border-strong)] bg-[var(--od-surface)] px-3 text-xs font-medium text-[var(--od-ink)] transition hover:bg-[var(--od-surface-subtle)]">
-                    <Upload size={13} />
+                    <Upload size={13} aria-hidden />
                     <span>{uploadingDoc ? t.common.uploading : t.common.upload}</span>
                     <input
                       type="file"
@@ -832,15 +1025,16 @@ export default function EmployeeDetail() {
                           variant="ghost"
                           onClick={() => setPreview({ id: d.file_id, name: d.name })}
                         >
-                          <Eye size={13} /> {t.common.preview}
+                          <Eye size={13} aria-hidden /> {t.common.preview}
                         </Button>
                         <Button
                           size="sm"
                           variant="ghost"
+                          aria-label={t.common.delete}
                           className="text-[var(--od-bad)] hover:text-[var(--od-bad)]"
                           onClick={() => deleteDoc.mutate(d.id)}
                         >
-                          <Trash2 size={13} />
+                          <Trash2 size={13} aria-hidden />
                         </Button>
                       </div>
                     ),
@@ -895,20 +1089,32 @@ export default function EmployeeDetail() {
             onChange={(ev) => setForm((f) => ({ ...f, name: ev.target.value }))}
           />
         </Field>
-        {units.length > 1 && (
-          <Field label={t.business.business} hint={t.business.payBusinessHint}>
-            <NativeSelect
-              value={form.business_unit}
-              onChange={(ev) => setForm((f) => ({ ...f, business_unit: ev.target.value }))}
-            >
-              <option value="A">{t.business.shopA}</option>
-              <option value="B">{t.business.servicesB}</option>
-            </NativeSelect>
-          </Field>
-        )}
         <div className="grid grid-cols-2 gap-3">
+          <Field
+            label={t.hr.position}
+            hint={roleChangeFor(form.position) ? t.hr.positionChangesSignIn : undefined}
+          >
+            <PositionSelect
+              value={form.position || positionOf(form.position)}
+              onChange={(value) => setForm((f) => ({ ...f, position: value }))}
+            />
+          </Field>
+          {units.length > 1 ? (
+            <Field label={t.business.business} hint={t.business.payBusinessHint}>
+              <NativeSelect
+                value={form.business_unit}
+                onChange={(ev) => setForm((f) => ({ ...f, business_unit: ev.target.value }))}
+              >
+                <option value="A">{t.business.shopA}</option>
+                <option value="B">{t.business.servicesB}</option>
+              </NativeSelect>
+            </Field>
+          ) : (
+            <div />
+          )}
           <Field label={t.common.phone}>
             <Input
+              inputMode="tel"
               value={form.phone}
               onChange={(ev) => setForm((f) => ({ ...f, phone: ev.target.value }))}
             />
@@ -920,20 +1126,15 @@ export default function EmployeeDetail() {
               onChange={(ev) => setForm((f) => ({ ...f, email: ev.target.value }))}
             />
           </Field>
-          <Field label={t.hr.positionJobTitle}>
-            <Input
-              value={form.position}
-              onChange={(ev) => setForm((f) => ({ ...f, position: ev.target.value }))}
-            />
-          </Field>
           <Field label={t.hr.emergencyContactName}>
             <Input
               value={form.emergency_contact}
               onChange={(ev) => setForm((f) => ({ ...f, emergency_contact: ev.target.value }))}
             />
           </Field>
-          <Field label={t.hr.emergencyContactPhone} className="col-span-2">
+          <Field label={t.hr.emergencyContactPhone}>
             <Input
+              inputMode="tel"
               value={form.emergency_contact_phone}
               onChange={(ev) =>
                 setForm((f) => ({ ...f, emergency_contact_phone: ev.target.value }))
@@ -1016,14 +1217,22 @@ export default function EmployeeDetail() {
         open={loginOpen}
         onOpenChange={setLoginOpen}
         title={fmt(t.hr.createLoginFor, { name: e.name })}
-        submitLabel={t.hr.createLogin}
-        busy={createLogin.isPending}
-        onSubmit={() => createLogin.mutate(loginForm)}
+        submitLabel={t.hr.giveSignIn}
+        busy={createLogin.isPending || !roles.data}
+        onSubmit={() =>
+          createLogin.mutate({
+            phone: loginForm.phone,
+            email: loginForm.email,
+            role_id: roleForPosition(roles.data, loginForm.position)?.id,
+            password: loginForm.password,
+          })
+        }
       >
         <div className="grid grid-cols-2 gap-3">
           <Field label={t.common.phone}>
             <Input
-              required
+              required={!loginForm.email.trim()}
+              inputMode="tel"
               value={loginForm.phone}
               onChange={(ev) => setLoginForm((l) => ({ ...l, phone: ev.target.value }))}
             />
@@ -1035,30 +1244,20 @@ export default function EmployeeDetail() {
               onChange={(ev) => setLoginForm((l) => ({ ...l, email: ev.target.value }))}
             />
           </Field>
-        </div>
-        <Field label={t.common.role}>
-          <NativeSelect
-            required
-            value={loginForm.role_id}
-            onChange={(ev) => setLoginForm((l) => ({ ...l, role_id: ev.target.value }))}
-          >
-            <option value="">{t.hr.chooseRole}</option>
-            {roles.data?.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field label={t.hr.temporaryPassword}>
-          <Input
-            required
-            type="password"
+          <Field label={t.common.role2} className="col-span-2">
+            <PositionSelect
+              value={loginForm.position}
+              onChange={(value) => setLoginForm((l) => ({ ...l, position: value }))}
+            />
+          </Field>
+          <TemporaryPasswordField
             value={loginForm.password}
-            onChange={(ev) => setLoginForm((l) => ({ ...l, password: ev.target.value }))}
+            onChange={(password) => setLoginForm((l) => ({ ...l, password }))}
           />
-        </Field>
+        </div>
       </FormDialog>
+
+      <SignInReady person={ready} onClose={() => setReady(null)} />
 
       <FormDialog
         open={termOpen}

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import CustomerDetail from "./CustomerDetail";
 import MyWork from "./MyWork";
 import People from "./People";
+import EmployeeDetail from "./EmployeeDetail";
 import ProductDetail from "./ProductDetail";
 import Expenses from "./Expenses";
 import SaleDetail from "./SaleDetail";
@@ -312,6 +313,55 @@ describe("BMS backend DTO alignment regression tests", () => {
     const body = JSON.parse(String(posts[0][1]?.body));
     expect(body.position).toBe("Manager");
     expect(body.login).toEqual({ role_id: "r-manager", password, branch_ids: [] });
+  });
+
+  it("EmployeeDetail gives a sign-in as Manager or Staff, never Admin", async () => {
+    authState.perms = new Set(["hr.employee.view", "hr.employee.manage", "security.user.manage"]);
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST" && url.endsWith("/employees/e1/user")) {
+        return ok({ phone: "+255712000111" }, 201);
+      }
+      if (url.endsWith("/employees/e1")) {
+        return ok({
+          id: "e1",
+          employee_no: "EMP-7",
+          name: "Neema Juma",
+          status: "active",
+          position: "Cashier",
+          phone: "+255712000111",
+          business_unit: "A",
+          user_id: null,
+        });
+      }
+      if (url.includes("/roles")) {
+        return ok([
+          { id: "r-admin", name: "Admin", slug: "admin" },
+          { id: "r-manager", name: "Manager", slug: "manager" },
+          { id: "r-staff", name: "Staff", slug: "staff" },
+        ]);
+      }
+      return ok([]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    mountRoute("/employees/e1", "/employees/:id", <EmployeeDetail />);
+    expect(await screen.findByRole("heading", { name: "Neema Juma" })).toBeInTheDocument();
+    expect(screen.getByText("EMP-7")).toBeInTheDocument();
+    expect(screen.getAllByText("Cashier").length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Give sign-in/i })[0]);
+    // An older free-text position starts as Staff.
+    const role = fieldControl("Role *") as HTMLSelectElement;
+    expect(role.value).toBe("Staff");
+    expect(screen.queryByRole("option", { name: "Admin" })).not.toBeInTheDocument();
+    const password = (fieldControl("Temporary password *") as HTMLInputElement).value;
+    fireEvent.click(await screen.findByRole("button", { name: "Give sign-in" }));
+
+    expect(await screen.findByText("Neema Juma can now sign in")).toBeInTheDocument();
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    const body = JSON.parse(String(post?.[1]?.body));
+    expect(body).toMatchObject({ role_id: "r-staff", password, phone: "+255712000111" });
   });
 
   it("ProductDetail renders flat BMS /products/:id/stock-card array", async () => {
