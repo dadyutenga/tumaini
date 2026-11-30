@@ -1,4 +1,27 @@
+# The image needs package.json, package-lock.json, index.html, vite.config.ts, tsconfig.json, src/
+# and nginx.conf. Everything else stays out of the build context, so changing it does not rebuild
+# the bundle.
+
+# Dependencies, output and local settings
 node_modules
 dist
-.git
+coverage
 .env*
+*.log
+.git
+
+# Tests and checks, which CI runs before any image is built
+**/*.test.ts
+**/*.test.tsx
+src/test-setup.ts
+vitest.config.ts
+eslint.config.js
+scripts
+.prettierrc
+.prettierignore
+
+# Documentation and build files
+*.md
+components.json
+Dockerfile
+.dockerignore

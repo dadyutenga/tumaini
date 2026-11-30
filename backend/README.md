@@ -43,7 +43,7 @@ go run ./cmd/api
 
 Check it with `GET /healthz` (the process is up) and `GET /readyz` (the database answers). `../deploy/seed-dev.sh` fills a local installation with demo users and data.
 
-`../deploy/docker-compose.yml` and `../deploy/postgres/init.sql` predate the current database roles and have not been updated; use the steps above.
+To run the same steps in containers, use `docker compose -f deploy/docker-compose.yml up --build` from the repository root. It serves the API on `127.0.0.1:8080`; set `DB_PORT` or `API_PORT` if those ports are taken.
 
 ## Database
 

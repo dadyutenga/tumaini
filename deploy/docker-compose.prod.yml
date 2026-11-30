@@ -4,6 +4,14 @@
 # Do not run this by hand: deploy.sh pulls images, backs up, migrates, then starts the stack.
 name: tumaini
 
+# Docker keeps container logs without limit unless told otherwise, and nothing on the server sets a
+# default. Each container keeps at most 5 files of 10 MB.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -16,6 +24,13 @@ services:
       POSTGRES_DB: bms
     volumes:
       - pgdata:/var/lib/postgresql/data
+    # Parallel queries share memory through /dev/shm, which Docker limits to 64 MB; large report
+    # queries can fail on that. It is memory used only while such a query runs.
+    shm_size: 256m
+    # Time for a clean shutdown checkpoint. After the default 10 s Docker kills the server, and the
+    # next start has to replay the write-ahead log.
+    stop_grace_period: 60s
+    logging: *logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d bms"]
       interval: 5s
@@ -34,6 +49,7 @@ services:
       - ALL
     read_only: true
     command: ["/app/migrate", "up"]
+    logging: *logging
     environment:
       MIGRATE_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/bms?sslmode=disable
     depends_on:
@@ -85,6 +101,10 @@ services:
       - "127.0.0.1:${API_PORT:-18500}:8080"
     volumes:
       - files:/app/data
+    # The API lets requests in progress finish for up to 20 s after SIGTERM (cmd/api); Docker's
+    # default of 10 s would cut a long report or export off half-way.
+    stop_grace_period: 30s
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -105,6 +125,7 @@ services:
       - no-new-privileges:true
     volumes:
       - clamdb:/var/lib/clamav
+    logging: *logging
 
   web:
     image: ${IMAGE_PREFIX}/web:${TAG}
@@ -119,6 +140,7 @@ services:
       - /var/cache/nginx
     ports:
       - "127.0.0.1:${WEB_PORT:-18501}:8080"
+    logging: *logging
 
 volumes:
   pgdata:

@@ -78,5 +78,17 @@ if [ "$ok" != 1 ]; then
 fi
 
 echo "$TAG_NEW" > .deployed_tag
+
+# Each release pulls new tagged images, which `docker image prune` never removes. Keep this release
+# and the previous one (the rollback target); images still used by a container are refused and kept.
+remove_old_images() {
+  local repo old
+  for repo in "$IMAGE_PREFIX/api" "$IMAGE_PREFIX/web"; do
+    docker image ls --format '{{.Tag}}' "$repo" \
+      | { grep -vxF -e "$TAG_NEW" -e "${PREV:-$TAG_NEW}" -e '<none>' || true; } \
+      | while read -r old; do docker image rm "$repo:$old" >/dev/null 2>&1 || true; done
+  done
+}
+remove_old_images || true
 docker image prune -f >/dev/null
 log "deployed $TAG_NEW"

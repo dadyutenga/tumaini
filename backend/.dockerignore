@@ -1,6 +1,27 @@
+# The image needs go.mod, go.sum, cmd/api, cmd/migrate, internal/ and database/migrations.
+# Everything else stays out of the build context, so changing it does not rebuild the image.
+
+# Local state and build output
 data
 bin
 migrate
-openapi
 *.test
+coverage.out
 .env
+.env.*
+
+# Tests and test data
+**/*_test.go
+**/testdata
+tests
+
+# Tools that are not in the image
+cmd/openapi
+cmd/seed
+database/migrate.sh
+
+# Documentation and build files
+**/*.md
+Makefile
+Dockerfile
+.dockerignore
