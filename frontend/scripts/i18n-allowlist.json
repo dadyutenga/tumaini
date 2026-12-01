@@ -133,5 +133,15 @@
     "file": "src/features/search/SearchPalette.tsx",
     "text": "↑↓ {navigate} · ↵ {open} · Ctrl+↵ {newTab} · Tab {scope} · Esc {close}",
     "why": "key names around translated words"
+  },
+  {
+    "file": "src/features/people/positions.ts",
+    "text": "Manager",
+    "why": "stored position value; shown through t.hr.positionManager or t.hr.positionStaff"
+  },
+  {
+    "file": "src/features/people/positions.ts",
+    "text": "Staff",
+    "why": "stored position value; shown through t.hr.positionManager or t.hr.positionStaff"
   }
 ]

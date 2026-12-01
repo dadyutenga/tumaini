@@ -5890,6 +5890,141 @@ paths:
       tags:
         - 'Services: Design jobs'
       x-permission: design.view
+  /devices:
+    get:
+      operationId: get_devices
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+          description: OK
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      summary: Devices registered for offline use, with the pending outbox count
+      tags:
+        - Devices
+      x-permission: settings.manage
+    post:
+      operationId: post_devices
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+          description: Created
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      summary: Register a device at a location
+      tags:
+        - Devices
+      x-permission: settings.manage
+  /devices/{id}/deactivate:
+    post:
+      operationId: post_devices_id_deactivate
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "204":
+          description: No content
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      summary: Deactivate a device and revoke its sync grants
+      tags:
+        - Devices
+      x-permission: settings.manage
+  /devices/{id}/heartbeat:
+    post:
+      operationId: post_devices_id_heartbeat
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+          description: OK
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      summary: Device heartbeat with pending item count and app version
+      tags:
+        - Devices
+      x-permission: authenticated
+  /devices/{id}/number-blocks:
+    post:
+      operationId: post_devices_id_number_blocks
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+        required: false
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+          description: Created
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      summary: Reserve a block of receipt numbers for a device
+      tags:
+        - Devices
+      x-permission: shop.sale.create
+  /devices/{id}/number-blocks/{block_id}/release:
+    post:
+      operationId: post_devices_id_number_blocks_block_id_release
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - in: path
+          name: block_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        "204":
+          description: No content
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      summary: Release unused numbers in a device block
+      tags:
+        - Devices
+      x-permission: shop.sale.create
   /drawings:
     post:
       operationId: post_drawings
@@ -28457,6 +28592,64 @@ paths:
       tags:
         - Suppliers
       x-permission: suppliers.view
+  /sync/bootstrap:
+    get:
+      operationId: get_sync_bootstrap
+      parameters:
+        - in: query
+          name: types
+          schema:
+            type: string
+        - in: query
+          name: after
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+          description: OK
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+      summary: First full download for the offline cache
+      tags:
+        - Sync
+      x-permission: authenticated
+  /sync/changes:
+    get:
+      operationId: get_sync_changes
+      parameters:
+        - in: query
+          name: since
+          schema:
+            type: integer
+        - in: query
+          name: types
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+          description: OK
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+      summary: Records changed since a cursor, filtered by the caller's permissions
+      tags:
+        - Sync
+      x-permission: authenticated
   /tasks:
     get:
       operationId: get_tasks
@@ -29805,6 +29998,7 @@ tags:
   - name: Business and settings
   - name: Customers
   - name: Dashboard
+  - name: Devices
   - name: Employees
   - name: Expenses
   - name: Files
@@ -29830,6 +30024,7 @@ tags:
   - name: 'Services: Tasks'
   - name: Stock
   - name: Suppliers
+  - name: Sync
   - name: Tills
   - name: Transfers
   - name: Users

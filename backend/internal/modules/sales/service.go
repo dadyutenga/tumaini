@@ -14,6 +14,8 @@ import (
 	"bms/internal/kernel/approval"
 	"bms/internal/kernel/audit"
 	"bms/internal/kernel/notify"
+	"bms/internal/kernel/numbers"
+	"bms/internal/kernel/offline"
 	"bms/internal/kernel/outbound"
 	"bms/internal/kernel/payments"
 	"bms/internal/kernel/sequence"
@@ -52,6 +54,8 @@ type ItemIn struct {
 	SerialNumber  string          `json:"serial_number"`
 	SerialNumbers []string        `json:"serial_numbers,omitempty"`
 	UnitIDs       []uuid.UUID     `json:"unit_ids,omitempty"`
+	// UnitPrice is the price shown on the device. An offline sale keeps it.
+	UnitPrice *decimal.Decimal `json:"unit_price,omitempty"`
 }
 
 type PayIn struct {
@@ -62,14 +66,19 @@ type PayIn struct {
 }
 
 type CreateIn struct {
-	CustomerID *uuid.UUID `json:"customer_id"`
-	DeviceID   *uuid.UUID `json:"device_id,omitempty"`
-	ClientRef  *uuid.UUID `json:"client_ref,omitempty"`
-	Items      []ItemIn   `json:"items"`
-	Discount   *Discount  `json:"discount"`
-	Payments   []PayIn    `json:"payments"`
-	Note       string     `json:"note"`
-	DueDate    string     `json:"due_date"`
+	// ID is the primary key the device chose. The same value is the Idempotency-Key.
+	ID              *uuid.UUID `json:"id,omitempty"`
+	CustomerID      *uuid.UUID `json:"customer_id"`
+	DeviceID        *uuid.UUID `json:"device_id,omitempty"`
+	ClientRef       *uuid.UUID `json:"client_ref,omitempty"`
+	Origin          string     `json:"origin,omitempty"`
+	ClientCreatedAt *time.Time `json:"client_created_at,omitempty"`
+	ReceiptNo       string     `json:"receipt_no,omitempty"`
+	Items           []ItemIn   `json:"items"`
+	Discount        *Discount  `json:"discount"`
+	Payments        []PayIn    `json:"payments"`
+	Note            string     `json:"note"`
+	DueDate         string     `json:"due_date"`
 	// HeldID removes the held cart this sale was resumed from.
 	HeldID *uuid.UUID `json:"held_id,omitempty"`
 }
@@ -93,6 +102,8 @@ type line struct {
 	TracksSerial   bool
 	UnitIDs        []uuid.UUID
 	Serials        []string
+	CatalogPrice   decimal.Decimal
+	PriceDiff      bool
 }
 
 type totals struct {
@@ -137,6 +148,35 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in CreateIn) (i
 			}
 			return err
 		}
+		in.Origin = normalizeOrigin(in.Origin)
+		if in.ClientRef == nil && in.ID != nil {
+			in.ClientRef = in.ID
+		}
+		if in.Origin == "offline" {
+			date, err := s.saleDate(ctx, tx, in)
+			if err != nil {
+				return err
+			}
+			if _, closed, err := offline.Closed(ctx, tx, *p.BranchID, date); err != nil {
+				return err
+			} else if closed {
+				clientID := uuid.New()
+				if in.ID != nil {
+					clientID = *in.ID
+				}
+				approvalID, err := offline.Postpone(ctx, tx, s.Approval, p, *p.BranchID, date, "sale", clientID, in, in.DeviceID)
+				if err != nil {
+					return err
+				}
+				// Not stored against the idempotency key: once the day is reopened, the same request
+				// from the device posts the sale instead of replaying this answer.
+				raw, err := json.Marshal(offline.ConflictBody("day_closed",
+					"This business day is closed. An Admin can reopen it, and the device will send the sale again.",
+					map[string]any{"approval_request_id": approvalID}))
+				status, body = 409, raw
+				return err
+			}
+		}
 		st, data, err := s.createTx(ctx, tx, p, in)
 		if err != nil {
 			return err
@@ -154,6 +194,23 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in CreateIn) (i
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p *auth.Principal, in CreateIn) (int, map[string]any, error) {
 	if len(in.Items) == 0 {
 		return 0, nil, httpx.BadRequest("invalid_body", "Add at least one product")
+	}
+	in.Origin = normalizeOrigin(in.Origin)
+	if in.ClientRef == nil && in.ID != nil {
+		in.ClientRef = in.ID
+	}
+	if in.ID != nil {
+		var ref *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT client_ref FROM app.sales WHERE id = $1`, *in.ID).Scan(&ref)
+		if err == nil {
+			if sameClientRef(ref, in) {
+				return 200, map[string]any{"id": *in.ID, "status": "completed"}, nil
+			}
+			return 0, nil, httpx.Conflict("id_conflict", "This id was already used for a different sale")
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return 0, nil, err
+		}
 	}
 	lines, tot, err := s.price(ctx, tx, p, in, true)
 	if err != nil {
@@ -177,6 +234,9 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p *auth.Principal, in
 			needsDiscount = true
 		}
 	}
+	if needsDiscount && in.Origin == "offline" {
+		return 0, nil, httpx.Conflict("discount_limit", "A discount above your limit needs a manager, which needs the internet")
+	}
 	if err := s.checkPayments(ctx, tx, in.Payments); err != nil {
 		return 0, nil, err
 	}
@@ -193,7 +253,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p *auth.Principal, in
 			return 0, nil, err
 		}
 	}
-	date, err := s.bizDate(ctx, tx)
+	date, err := s.saleDate(ctx, tx, in)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -203,8 +263,22 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p *auth.Principal, in
 	}
 	// State machine requires new sales to start in 'draft'.
 	var saleID uuid.UUID
-	if err := tx.QueryRow(ctx, "\n\t\tINSERT INTO app.sales ( business_unit_id, location_id, status, customer_id, sold_by, device_id, client_ref,\n\t\t                       business_date, subtotal, discount_type, discount_value, discount_amount, tax_amount, total, due_date, notes)\n\t\tVALUES ( (SELECT business_unit_id FROM app.locations WHERE id = $1), $1, 'draft', $2, $3, $4, $5,\n\t\t        $6::date, $7, $8::app.discount_type, $9, $10, $11, $12, $13::date, NULLIF($14,''))\n\t\tRETURNING id", *p.BranchID, cust, p.MembershipID, in.DeviceID, in.ClientRef,
-		date, tot.Subtotal, tot.DiscountType, tot.DiscountValue, tot.Discount, tot.Tax, tot.Total, dueDate, strings.TrimSpace(in.Note)).Scan(&saleID); err != nil {
+	var created any
+	if in.ClientCreatedAt != nil {
+		created = *in.ClientCreatedAt
+	}
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO app.sales (id, business_unit_id, location_id, status, customer_id, sold_by, device_id, client_ref,
+		                       business_date, subtotal, discount_type, discount_value, discount_amount, tax_amount, total, due_date, notes,
+		                       origin, client_created_at, offline_created_at, synced_at)
+		VALUES (COALESCE($15, gen_random_uuid()), (SELECT business_unit_id FROM app.locations WHERE id = $1), $1, 'draft', $2, $3, $4, $5,
+		        $6::date, $7, $8::app.discount_type, $9, $10, $11, $12, $13::date, NULLIF($14,''),
+		        $16::app.write_origin, $17,
+		        CASE WHEN $16 = 'offline' THEN COALESCE($17, now()) ELSE NULL END,
+		        CASE WHEN $16 = 'offline' THEN now() ELSE NULL END)
+		RETURNING id`, *p.BranchID, cust, p.MembershipID, in.DeviceID, in.ClientRef,
+		date, tot.Subtotal, tot.DiscountType, tot.DiscountValue, tot.Discount, tot.Tax, tot.Total, dueDate, strings.TrimSpace(in.Note),
+		in.ID, in.Origin, created).Scan(&saleID); err != nil {
 		return 0, nil, err
 	}
 	if err := insertLines(ctx, tx, saleID, lines); err != nil {
@@ -234,9 +308,23 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, p *auth.Principal, in
 		}
 		return 202, map[string]any{"approval_request_id": reqID, "status": "pending_approval", "id": saleID}, nil
 	}
-	v, err := s.completeSale(ctx, tx, p, saleID, *p.BranchID, date, cust, lines, applied, tot, change)
+	v, err := s.completeSale(ctx, tx, p, saleID, *p.BranchID, date, cust, lines, applied, tot, change, strings.TrimSpace(in.ReceiptNo), in.DeviceID)
 	if err != nil {
 		return 0, nil, err
+	}
+	if in.ID != nil {
+		// A sale that once arrived on a closed day has now been posted.
+		if _, err := tx.Exec(ctx, `DELETE FROM app.offline_postponed WHERE id = $1 AND kind = 'sale'`, *in.ID); err != nil {
+			return 0, nil, err
+		}
+	}
+	v["origin"] = in.Origin
+	v["business_date"] = date
+	if cust != nil {
+		v["customer_id"] = *cust
+	}
+	if in.ClientCreatedAt != nil {
+		v["client_created_at"] = *in.ClientCreatedAt
 	}
 	return 201, v, nil
 }
@@ -302,7 +390,7 @@ func (s *Service) Complete(ctx context.Context, p *auth.Principal, saleID uuid.U
 			return err
 		}
 		tot := totals{Subtotal: sub, DiscountType: discType, DiscountValue: discVal, Discount: discAmt, Tax: taxAmt, Total: total}
-		v, err := s.completeSale(ctx, tx, p, saleID, locID, date, cust, lines, applied, tot, change)
+		v, err := s.completeSale(ctx, tx, p, saleID, locID, date, cust, lines, applied, tot, change, "", nil)
 		if err != nil {
 			return err
 		}
@@ -313,7 +401,7 @@ func (s *Service) Complete(ctx context.Context, p *auth.Principal, saleID uuid.U
 	return status, body, err
 }
 
-func (s *Service) completeSale(ctx context.Context, tx pgx.Tx, p *auth.Principal, saleID, locID uuid.UUID, date string, cust *uuid.UUID, lines []line, applied []PayIn, tot totals, change decimal.Decimal) (map[string]any, error) {
+func (s *Service) completeSale(ctx context.Context, tx pgx.Tx, p *auth.Principal, saleID, locID uuid.UUID, date string, cust *uuid.UUID, lines []line, applied []PayIn, tot totals, change decimal.Decimal, receiptNo string, deviceID *uuid.UUID) (map[string]any, error) {
 	// Allocate payments first while sale is draft/held/pending_approval so sales.amount_paid is up to date
 	// when status transitions to 'completed' (tg_sales_guard checks amount_paid vs total).
 	for _, pay := range applied {
@@ -329,9 +417,22 @@ func (s *Service) completeSale(ctx context.Context, tx pgx.Tx, p *auth.Principal
 			return nil, err
 		}
 	}
-	number, err := sequence.Next(ctx, tx, uuid.Nil, "sale_receipt")
-	if err != nil {
-		return nil, err
+	var number string
+	var err error
+	if receiptNo != "" {
+		dev := uuid.Nil
+		if deviceID != nil {
+			dev = *deviceID
+		}
+		if err = numbers.Use(ctx, tx, dev, "sale_receipt", receiptNo); err != nil {
+			return nil, err
+		}
+		number = receiptNo
+	} else {
+		number, err = sequence.Next(ctx, tx, uuid.Nil, "sale_receipt")
+		if err != nil {
+			return nil, err
+		}
 	}
 	var paid, balance decimal.Decimal
 	if err := tx.QueryRow(ctx, "\n\t\tUPDATE app.sales SET status = 'completed', receipt_no = $2, completed_at = now()\n\t\tWHERE id = $1\n\t\tRETURNING amount_paid, balance_due", saleID, number).Scan(&paid, &balance); err != nil {
@@ -365,6 +466,9 @@ func (s *Service) completeSale(ctx context.Context, tx pgx.Tx, p *auth.Principal
 	if err := s.Audit.Record(ctx, tx, p, "sale.completed", "sale", saleID, nil, map[string]any{"number": number, "total": tot.Total}); err != nil {
 		return nil, err
 	}
+	if err := s.notifyStockDiscrepancy(ctx, tx, saleID); err != nil {
+		return nil, err
+	}
 	out := view(saleID, number, "completed", lines, tot, paid, balance, change, canSeeCost(p))
 	out["receipt_url"] = "/api/v1/sales/" + saleID.String() + "/receipt"
 	return out, nil
@@ -394,7 +498,7 @@ func (s *Service) OnApproved(ctx context.Context, tx pgx.Tx, p *auth.Principal, 
 			return err
 		}
 		tot := totals{Subtotal: sub, DiscountType: discType, DiscountValue: discVal, Discount: discAmt, Tax: taxAmt, Total: total}
-		_, err = s.completeSale(ctx, tx, p, req.SubjectID, locID, date, cust, lines, nil, tot, money.Zero)
+		_, err = s.completeSale(ctx, tx, p, req.SubjectID, locID, date, cust, lines, nil, tot, money.Zero, "", nil)
 		return err
 	}
 	_, err = tx.Exec(ctx, "UPDATE app.sales SET status = 'draft' WHERE id = $1 AND status = 'pending_approval'", req.SubjectID)
@@ -412,8 +516,11 @@ func (s *Service) OnRejected(ctx context.Context, tx pgx.Tx, p *auth.Principal, 
 func insertLines(ctx context.Context, tx pgx.Tx, saleID uuid.UUID, lines []line) error {
 	for i, ln := range lines {
 		var lineID uuid.UUID
-		if err := tx.QueryRow(ctx, "\n\t\t\tINSERT INTO app.sale_lines (sale_id, line_no, product_id, product_name, quantity, unit_price, line_discount, tax_rate_pct, tax_amount, line_total, warranty_months)\n\t\t\tVALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)\n\t\t\tRETURNING id", saleID, i+1, ln.ProductID, ln.Name, ln.Qty, ln.UnitPrice,
-			ln.Discount, ln.TaxRate, ln.Tax, ln.LineTotal, ln.WarrantyMonths).Scan(&lineID); err != nil {
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO app.sale_lines (sale_id, line_no, product_id, product_name, quantity, unit_price, line_discount, tax_rate_pct, tax_amount, line_total, warranty_months, catalog_price, price_diff)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			RETURNING id`, saleID, i+1, ln.ProductID, ln.Name, ln.Qty, ln.UnitPrice,
+			ln.Discount, ln.TaxRate, ln.Tax, ln.LineTotal, ln.WarrantyMonths, ln.CatalogPrice, ln.PriceDiff).Scan(&lineID); err != nil {
 			return err
 		}
 		for _, uid := range ln.UnitIDs {
@@ -463,7 +570,25 @@ func (s *Service) price(ctx context.Context, tx pgx.Tx, p *auth.Principal, in Cr
 		if err != nil {
 			return nil, totals{}, httpx.NotFound("not_found", "Product not found or inactive")
 		}
-		gross := money.Money(it.Qty.Mul(sellPrice))
+		catalog := sellPrice
+		unit := sellPrice
+		priceDiff := false
+		if normalizeOrigin(in.Origin) == "offline" && it.UnitPrice != nil && it.UnitPrice.IsPositive() {
+			shown := money.Money(*it.UnitPrice)
+			if !shown.Equal(money.Money(sellPrice)) {
+				ok, err := s.recentPrice(ctx, tx, it.ProductID, shown, s.offlineTime(in))
+				if err != nil {
+					return nil, totals{}, err
+				}
+				if !ok {
+					return nil, totals{}, httpx.Conflict("price_not_allowed",
+						"The price on the device for "+name+" is not one this product has had. Sell it again online, or ask a manager to change the price.")
+				}
+				priceDiff = true
+			}
+			unit = shown
+		}
+		gross := money.Money(it.Qty.Mul(unit))
 		lineDisc := money.Zero
 		if it.Discount != nil {
 			if err := checkDiscount(it.Discount); err != nil {
@@ -476,7 +601,7 @@ func (s *Service) price(ctx context.Context, tx pgx.Tx, p *auth.Principal, in Cr
 		}
 		lineTotal := gross.Sub(lineDisc)
 		// Prices include tax in the approved model; tax_amount is the informational VAT portion of line_total.
-		taxAmt := money.PriceLine(money.LineInput{Qty: it.Qty, UnitPrice: sellPrice, Discount: lineDisc, TaxRate: rate}, true).Tax
+		taxAmt := money.PriceLine(money.LineInput{Qty: it.Qty, UnitPrice: unit, Discount: lineDisc, TaxRate: rate}, true).Tax
 
 		var unitIDs []uuid.UUID
 		var serials []string
@@ -487,9 +612,10 @@ func (s *Service) price(ctx context.Context, tx pgx.Tx, p *auth.Principal, in Cr
 			}
 		}
 		lines = append(lines, line{
-			ProductID: it.ProductID, Name: name, Qty: it.Qty, UnitPrice: sellPrice, Discount: lineDisc,
+			ProductID: it.ProductID, Name: name, Qty: it.Qty, UnitPrice: unit, Discount: lineDisc,
 			TaxRate: rate, Tax: taxAmt, LineTotal: lineTotal, UnitCost: avgCost,
 			WarrantyMonths: warranty, TracksSerial: tracksSerial, UnitIDs: unitIDs, Serials: serials,
+			CatalogPrice: catalog, PriceDiff: priceDiff,
 		})
 		tot.Subtotal = tot.Subtotal.Add(lineTotal)
 		tot.LineDiscount = tot.LineDiscount.Add(lineDisc)
@@ -710,11 +836,84 @@ func mustDate(s string) time.Time {
 }
 
 func (s *Service) bizDate(ctx context.Context, tx pgx.Tx) (string, error) {
-	d, err := clock.BusinessDate(s.Clock.Now(), setting.String(ctx, tx, "system.timezone", "Africa/Dar_es_Salaam"), setting.String(ctx, tx, "system.business_day_start", "00:00"))
+	return s.dateAt(ctx, tx, s.Clock.Now())
+}
+
+// saleDate is the trading day. An offline sale uses the moment it was made on the device.
+func (s *Service) saleDate(ctx context.Context, tx pgx.Tx, in CreateIn) (string, error) {
+	return s.dateAt(ctx, tx, s.offlineTime(in))
+}
+
+// offlineClockSkew is how far ahead of the server a device clock may be before its time is ignored.
+const offlineClockSkew = 5 * time.Minute
+
+// offlineTime is when the sale was made: the device's time for an offline sale, unless that is in
+// the future (a wrong device clock), and the server's time otherwise.
+func (s *Service) offlineTime(in CreateIn) time.Time {
+	now := s.Clock.Now()
+	if normalizeOrigin(in.Origin) != "offline" || in.ClientCreatedAt == nil {
+		return now
+	}
+	if in.ClientCreatedAt.After(now.Add(offlineClockSkew)) {
+		return now
+	}
+	return *in.ClientCreatedAt
+}
+
+// offlinePriceWindow is how old a device's price list may be. A till that was offline, or kept an
+// older catalogue, may show a price changed since; a price the product never had is refused, so an
+// offline sale cannot set its own prices.
+const offlinePriceWindow = 30 * 24 * time.Hour
+
+// recentPrice reports whether the product sold at price in the window before when, or since.
+func (s *Service) recentPrice(ctx context.Context, tx pgx.Tx, productID uuid.UUID, price decimal.Decimal, when time.Time) (bool, error) {
+	var ok bool
+	err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM app.product_price_changes
+			 WHERE product_id = $1 AND effective_at >= $3::timestamptz
+			   AND (old_selling_price = $2 OR new_selling_price = $2))`,
+		productID, price, when.Add(-offlinePriceWindow)).Scan(&ok)
+	return ok, err
+}
+
+func (s *Service) dateAt(ctx context.Context, tx pgx.Tx, when time.Time) (string, error) {
+	d, err := clock.BusinessDate(when, setting.String(ctx, tx, "system.timezone", "Africa/Dar_es_Salaam"), setting.String(ctx, tx, "system.business_day_start", "00:00"))
 	if err != nil {
 		return "", err
 	}
 	return d.Format("2006-01-02"), nil
+}
+
+func normalizeOrigin(v string) string {
+	if strings.EqualFold(strings.TrimSpace(v), "offline") {
+		return "offline"
+	}
+	return "online"
+}
+
+func sameClientRef(existing *uuid.UUID, in CreateIn) bool {
+	if existing == nil {
+		return false
+	}
+	if in.ClientRef != nil && *existing == *in.ClientRef {
+		return true
+	}
+	return in.ID != nil && *existing == *in.ID
+}
+
+func (s *Service) notifyStockDiscrepancy(ctx context.Context, tx pgx.Tx, saleID uuid.UUID) error {
+	var n int
+	var shortfall decimal.Decimal
+	err := tx.QueryRow(ctx, `SELECT count(*), COALESCE(sum(shortfall), 0) FROM app.stock_discrepancies WHERE sale_id = $1`, saleID).Scan(&n, &shortfall)
+	if err != nil || n == 0 {
+		return err
+	}
+	return s.Notify.ToPermission(ctx, tx, nil, "shop.stock.manage", notify.Message{
+		Type: "low_stock", Title: "Stock went negative from an offline sale",
+		Body: "An offline sale was accepted and stock is short by " + shortfall.String() + ". Count the shelf.",
+		Link: "/stock", EntityType: "sale", EntityID: &saleID,
+	})
 }
 
 func canSeeCost(p *auth.Principal) bool {

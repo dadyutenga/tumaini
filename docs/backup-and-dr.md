@@ -20,7 +20,7 @@ The RPO only holds for a lost server when `BACKUP_UPLOAD_CMD` copies each backup
 | Pre-deploy snapshot | Before every release via `deploy/deploy.sh` (`deploy/backup-prod.sh predeploy`) | 30 days | Synced immediately via `BACKUP_UPLOAD_CMD` |
 | Monthly restore drill | `02:30` on the 1st of every month (`restore-drill.sh`) | Temporary database (`bms_restore_verify_*`), dropped afterwards | Run it by hand on a copy fetched from offsite storage as well |
 
-**Audit log and login history** are to be kept for **5 years** (decided 2026-11-27, matching the five-year tax record-keeping period; recorded in `app.retention_policies`). Nothing deletes them automatically, so today they are kept indefinitely. Any future deletion must archive entries first and keep seal verification working.
+**Audit log and login history** are to be kept for **5 years** (decided 2026-11-27, matching the five-year tax record-keeping period). This document is the record of that decision; the `app.retention_policies` table that also held it was removed in migration 390 with the other unused compliance tables. Nothing deletes them automatically, so today they are kept indefinitely. Any future deletion must archive entries first and keep seal verification working.
 
 ## 3. Backup Contents, Encryption & Offsite Storage
 

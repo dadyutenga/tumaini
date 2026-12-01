@@ -76,12 +76,17 @@ func (s *Service) guardGrant(p *auth.Principal, perms []RolePermView, limits map
 // guardAssignRole checks that p may put a person into a role: nobody assigns a role that outranks
 // their own, nor one that carries a permission they do not hold.
 func (s *Service) guardAssignRole(ctx context.Context, tx pgx.Tx, p *auth.Principal, roleID uuid.UUID) error {
+	var rank int
+	var adminRole bool
+	if err := tx.QueryRow(ctx, "SELECT rank, is_system AND code = 'admin' FROM app.roles WHERE id = $1 AND status = 'active'", roleID).Scan(&rank, &adminRole); err != nil {
+		return httpx.BadRequest("invalid_body", "Role not found")
+	}
+	// The system Admin role is the owner's. Nobody, the owner included, gives it to another account.
+	if adminRole {
+		return forbidden("The Admin role belongs to the owner and cannot be given to another account")
+	}
 	if p.IsOwner {
 		return nil
-	}
-	var rank int
-	if err := tx.QueryRow(ctx, "SELECT rank FROM app.roles WHERE id = $1  AND status = 'active'", roleID).Scan(&rank); err != nil {
-		return httpx.BadRequest("invalid_body", "Role not found")
 	}
 	if rank > p.RoleRank {
 		return forbidden("You cannot assign a role that outranks your own")

@@ -11,6 +11,7 @@ import (
 func Mount(r fiber.Router, d deps.Deps) *Service {
 	svc := New(d.DB, d.Audit, d.Clock)
 	svc.Outbound = d.Outbound
+	svc.Notify = d.Notify
 	Register(r, &Handler{Svc: svc})
 	return svc
 }

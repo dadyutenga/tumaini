@@ -29,6 +29,7 @@ var routeBusiness = map[string]string{
 	"categories": Shared, "products": Shared, "units": Shared,
 
 	"approvals": Shared, "attachments": Shared, "attendance": Shared, "audit-logs": Shared, "auth": Shared, "backups": Shared,
+	"devices": Shared, "sync": Shared,
 	"branches": Shared, "business": Shared, "business-units": Shared, "commission-rules": Shared, "customers": Shared,
 	"dashboard": Shared, "day-closings": Shared, "debts": Shared, "departments": Shared, "drawings": Shared, "employees": Shared,
 	"expense-categories": Shared, "expenses": Shared, "exports": Shared, "files": Shared, "holidays": Shared, "income": Shared,

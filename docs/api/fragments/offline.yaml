@@ -1,0 +1,150 @@
+paths:
+  /devices:
+    get:
+      summary: Devices registered for offline use, with the pending outbox count
+      operationId: get_devices
+      tags: [Devices]
+      x-permission: settings.manage
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      summary: Register a device at a location
+      operationId: post_devices
+      tags: [Devices]
+      x-permission: settings.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /devices/{id}/heartbeat:
+    post:
+      summary: Device heartbeat with pending item count and app version
+      operationId: post_devices_id_heartbeat
+      tags: [Devices]
+      x-permission: authenticated
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /devices/{id}/deactivate:
+    post:
+      summary: Deactivate a device and revoke its sync grants
+      operationId: post_devices_id_deactivate
+      tags: [Devices]
+      x-permission: settings.manage
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204": {description: No content}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /devices/{id}/number-blocks:
+    post:
+      summary: Reserve a block of receipt numbers for a device
+      operationId: post_devices_id_number_blocks
+      tags: [Devices]
+      x-permission: shop.sale.create
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /devices/{id}/number-blocks/{block_id}/release:
+    post:
+      summary: Release unused numbers in a device block
+      operationId: post_devices_id_number_blocks_block_id_release
+      tags: [Devices]
+      x-permission: shop.sale.create
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: block_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204": {description: No content}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /sync/bootstrap:
+    get:
+      summary: First full download for the offline cache
+      operationId: get_sync_bootstrap
+      tags: [Sync]
+      x-permission: authenticated
+      parameters:
+        - name: types
+          in: query
+          schema: {type: string}
+        - name: after
+          in: query
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /sync/changes:
+    get:
+      summary: Records changed since a cursor, filtered by the caller's permissions
+      operationId: get_sync_changes
+      tags: [Sync]
+      x-permission: authenticated
+      parameters:
+        - name: since
+          in: query
+          schema: {type: integer}
+        - name: types
+          in: query
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+        "401": {$ref: "#/components/responses/Unauthorized"}

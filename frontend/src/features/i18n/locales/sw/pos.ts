@@ -52,4 +52,12 @@ export default {
   noHeldCarts: "Hakuna vikapu vilivyohifadhiwa.",
   saleCompleted: "Mauzo {number} yamekamilika",
   openSale: "Fungua mauzo",
+  queueTitle: "Mauzo yanayosubiri kutumwa",
+  queueHint: "Yamefanywa bila mtandao. Yanatumwa yenyewe mtandao ukirudi.",
+  waitingToSend: "Yanasubiri kutumwa",
+  dayClosedWaiting: "Siku ilifungwa. Yatatumwa Msimamizi akiifungua siku tena.",
+  refused: "Yamekataliwa",
+  sendNow: "Tuma sasa",
+  removeQueuedTitle: "Ondoa mauzo haya?",
+  removeQueuedHint: "Hayajarekodiwa. Kama mteja alilipa, yaingize tena ukiwa mtandaoni.",
 } satisfies Translations["pos"];

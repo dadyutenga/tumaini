@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, RotateCcw } from "lucide-react";
+import { Download, RotateCcw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -91,37 +91,41 @@ export default function Audit({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
-  return (
-    <div className="space-y-6">
-      {!embedded && <PageHeader title={t.admin.auditLog} description={t.admin.whoDidWhatAndWhen} />}
-      <div className="flex justify-end">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={saving || rows.length === 0}
-          onClick={() => void exportCsv()}
-        >
-          <Download size={14} /> {saving ? t.admin.preparingDownload : t.common.exportCsv}
-        </Button>
-      </div>
+  function clearFilters() {
+    setAction("");
+    setEntityType("");
+    setFrom("");
+    setTo("");
+    setPage(1);
+  }
 
-      <div className="od-card flex flex-wrap items-end gap-3 p-4">
-        <Field label={t.common.action}>
-          <Input
-            aria-label={t.admin.filterByAction}
-            className="w-48"
-            placeholder={t.admin.eGSaleCreate}
-            value={action}
-            onChange={(e) => {
-              setAction(e.target.value);
-              setPage(1);
-            }}
-          />
+  return (
+    <div className="space-y-4">
+      {!embedded && <PageHeader title={t.admin.auditLog} description={t.admin.whoDidWhatAndWhen} />}
+
+      <div className="flex w-full flex-col gap-3 rounded-[var(--od-radius)] border border-[var(--od-border)] bg-[var(--od-surface)] p-3 shadow-[var(--od-shadow)] lg:flex-row lg:flex-wrap lg:items-end">
+        <Field label={t.common.action} className="min-w-[11rem] flex-1">
+          <div className="relative">
+            <Search
+              size={14}
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--od-ink-muted)]"
+            />
+            <Input
+              aria-label={t.admin.filterByAction}
+              className="pl-9 shadow-none"
+              placeholder={t.admin.eGSaleCreate}
+              value={action}
+              onChange={(e) => {
+                setAction(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
         </Field>
-        <Field label={t.admin.moduleRecord}>
+        <Field label={t.admin.moduleRecord} className="min-w-[11rem] flex-1">
           <Input
             aria-label={t.admin.filterByModule}
-            className="w-52"
+            className="shadow-none"
             placeholder={t.admin.eGSaleSvcProject}
             value={entityType}
             onChange={(e) => {
@@ -130,41 +134,48 @@ export default function Audit({ embedded = false }: { embedded?: boolean }) {
             }}
           />
         </Field>
-        <Field label={t.common.from}>
-          <Input
-            type="date"
-            value={from}
-            onChange={(e) => {
-              setFrom(e.target.value);
-              setPage(1);
-            }}
-          />
-        </Field>
-        <Field label={t.common.to}>
-          <Input
-            type="date"
-            value={to}
-            onChange={(e) => {
-              setTo(e.target.value);
-              setPage(1);
-            }}
-          />
-        </Field>
-        {hasFilters && (
+        <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:w-auto">
+          <Field label={t.common.from} className="lg:w-40">
+            <Input
+              type="date"
+              aria-label={t.common.fromDate}
+              className="min-w-0 shadow-none"
+              value={from}
+              onChange={(e) => {
+                setFrom(e.target.value);
+                setPage(1);
+              }}
+            />
+          </Field>
+          <Field label={t.common.to} className="lg:w-40">
+            <Input
+              type="date"
+              aria-label={t.common.toDate}
+              className="min-w-0 shadow-none"
+              value={to}
+              onChange={(e) => {
+                setTo(e.target.value);
+                setPage(1);
+              }}
+            />
+          </Field>
+        </div>
+        <div className="flex items-center justify-end gap-2 lg:ml-auto">
+          {hasFilters && (
+            <Button variant="ghost" size="sm" className="h-9" onClick={clearFilters}>
+              <RotateCcw size={13} /> {t.common.clear}
+            </Button>
+          )}
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
-            onClick={() => {
-              setAction("");
-              setEntityType("");
-              setFrom("");
-              setTo("");
-              setPage(1);
-            }}
+            className="h-9"
+            disabled={saving || rows.length === 0}
+            onClick={() => void exportCsv()}
           >
-            <RotateCcw size={13} /> {t.common.clear}
+            <Download size={14} /> {saving ? t.admin.preparingDownload : t.common.exportCsv}
           </Button>
-        )}
+        </div>
       </div>
 
       <DataGrid

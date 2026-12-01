@@ -28,6 +28,13 @@ func (h *Handler) Create(c fiber.Ctx) error {
 	if err := httpx.Bind(c, &body); err != nil {
 		return err
 	}
+	if body.DeviceID == nil {
+		if raw := c.Get("X-Device-Id"); raw != "" {
+			if id, err := uuid.Parse(raw); err == nil {
+				body.DeviceID = &id
+			}
+		}
+	}
 	status, raw, err := h.Svc.Create(c.Context(), middleware.Principal(c), body)
 	return httpx.Send(c, status, raw, err)
 }
@@ -428,7 +435,7 @@ func Register(r fiber.Router, h *Handler) {
 	r.Post("/tills/:id/pay-out", middleware.Require("finance.day.close"), h.PayOut)
 
 	r.Post("/sales/preview", middleware.Require("shop.sale.create"), h.Preview)
-	r.Post("/sales/hold", middleware.Require("shop.sale.create"), h.Hold)
+	r.Post("/sales/hold", middleware.Require("shop.sale.create"), middleware.Idempotent(), h.Hold)
 	r.Get("/sales/held", middleware.Require("shop.sale.create"), h.Held)
 	r.Delete("/sales/held/:id", middleware.Require("shop.sale.create"), h.DiscardHeld)
 	r.Post("/sales", middleware.Require("shop.sale.create"), middleware.Idempotent(), h.Create)

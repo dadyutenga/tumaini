@@ -222,7 +222,7 @@ func TestFinancialIntegrity_DuplicatePayment5xAndIdempotency(t *testing.T) {
 	// Missing Idempotency-Key on a payment endpoint is rejected (400).
 	noKey := e.owner.call(t, http.MethodPost, "/api/v1/service-invoices/"+invID+"/payments", map[string]any{
 		"amount": "5000", "method": "cash", "money_account_id": till,
-	}, "")
+	}, "omit")
 	require.Equal(t, 400, noKey.code, noKey.raw)
 }
 

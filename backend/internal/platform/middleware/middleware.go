@@ -194,17 +194,55 @@ func Auth(tokens auth.Tokens, load PrincipalLoader) fiber.Handler {
 		}
 		claims, err := tokens.Verify(raw)
 		if err != nil {
-			return httpx.Unauthorized("invalid_token", "Sign in again")
+			claims, err = tokens.VerifySync(raw)
+			if err != nil {
+				return httpx.Unauthorized("invalid_token", "Sign in again")
+			}
 		}
 		p, err := load(c.Context(), claims)
 		if err != nil {
 			return err
+		}
+		if claims.Purpose == "sync" {
+			if !syncGrantAllows(c.Method(), c.Path()) {
+				return httpx.Forbidden("sync_grant_limited", "This sign-in can only submit items that were saved on this device")
+			}
+			if c.Get("Idempotency-Key") == "" {
+				return httpx.BadRequest("idempotency_key_required", "Send the Idempotency-Key the device stored with this item")
+			}
+			p.SyncOnly = true
 		}
 		p.IP = c.IP()
 		p.UserAgent = c.Get("User-Agent")
 		p.RequestID = requestid.FromContext(c)
 		c.Locals(principalKey, p)
 		return c.Next()
+	}
+}
+
+func syncGrantAllows(method, path string) bool {
+	if method != "POST" && method != "PUT" && method != "PATCH" {
+		return false
+	}
+	switch {
+	case path == "/api/v1/sales" || path == "/api/v1/sales/hold" || path == "/api/v1/customers" || path == "/api/v1/clients":
+		return true
+	case path == "/api/v1/expenses" || path == "/api/v1/projects" || path == "/api/v1/tasks":
+		return true
+	case path == "/api/v1/attendance/clock-in" || path == "/api/v1/attendance/clock-out":
+		return true
+	case strings.HasPrefix(path, "/api/v1/sales/") && (strings.HasSuffix(path, "/complete") || strings.HasSuffix(path, "/payments")):
+		return true
+	case strings.HasPrefix(path, "/api/v1/customers/") && (method == "PUT" || strings.HasSuffix(path, "/payments")):
+		return !strings.Contains(path, "/credit-limit") && !strings.HasSuffix(path, "/write-off")
+	case strings.HasPrefix(path, "/api/v1/clients/") && method == "PUT":
+		return true
+	case strings.HasPrefix(path, "/api/v1/projects/") && (strings.HasSuffix(path, "/notes") || strings.HasSuffix(path, "/updates") || method == "PUT"):
+		return true
+	case strings.HasPrefix(path, "/api/v1/tasks/") && method == "PUT":
+		return true
+	default:
+		return false
 	}
 }
 

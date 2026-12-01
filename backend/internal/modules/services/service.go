@@ -25,6 +25,7 @@ import (
 	"bms/internal/platform/clock"
 	"bms/internal/platform/db"
 	"bms/internal/platform/httpx"
+	"bms/internal/platform/idem"
 	"bms/internal/platform/money"
 	"bms/internal/platform/sender"
 	"bms/internal/platform/setting"
@@ -208,7 +209,14 @@ func require404(ctx context.Context, tx pgx.Tx, table, what string, id uuid.UUID
 }
 
 func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
-func isDup(err error) bool    { return db.IsUnique(err) }
+
+func errOr(err error, rep *idem.Replay) error {
+	if err != nil {
+		return err
+	}
+	return idem.AsStored(rep)
+}
+func isDup(err error) bool { return db.IsUnique(err) }
 
 func dateOrNil(s string) any {
 	s = strings.TrimSpace(s)
