@@ -42,6 +42,7 @@ import (
 	"bms/internal/platform/httpx"
 	"bms/internal/platform/jobs"
 	"bms/internal/platform/middleware"
+	"bms/internal/platform/monitoring"
 	"bms/internal/platform/ratelimit"
 	"bms/internal/platform/scan"
 	"bms/internal/platform/sender"
@@ -116,6 +117,9 @@ func New(ctx context.Context, cfg config.Config, clk clock.Clock) (*App, error) 
 	fiberApp := fiber.New(fcfg)
 	fiberApp.Use(recover.New())
 	fiberApp.Use(requestid.New())
+	if monitoring.Enabled() {
+		fiberApp.Use(monitoring.Middleware())
+	}
 	fiberApp.Use(middleware.RequestLogger())
 	fiberApp.Use(middleware.SecurityHeaders())
 	fiberApp.Use(cors.New(cors.Config{
@@ -195,7 +199,8 @@ func init() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 }
 
-// setupLogging applies LOG_LEVEL to the structured JSON logger.
+// setupLogging applies LOG_LEVEL to the structured JSON logger, and copies warnings and errors to
+// Sentry when reporting is on.
 func setupLogging(level string) {
 	var l slog.Level
 	switch strings.ToLower(level) {
@@ -208,5 +213,9 @@ func setupLogging(level string) {
 	default:
 		l = slog.LevelInfo
 	}
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: l})))
+	var h slog.Handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: l})
+	if remote := monitoring.LogHandler(); remote != nil {
+		h = slog.NewMultiHandler(h, remote)
+	}
+	slog.SetDefault(slog.New(h))
 }

@@ -22,6 +22,33 @@ func TestLoadDefaults(t *testing.T) {
 	require.Equal(t, c.DatabaseURL, c.MigrateDatabaseURL)
 }
 
+func TestSentryDefaults(t *testing.T) {
+	base(t)
+	c, err := Load()
+	require.NoError(t, err)
+	require.Empty(t, c.SentryDSN)
+	require.Equal(t, "development", c.SentryEnvironment)
+	require.Equal(t, 1.0, c.SentryTracesSampleRate)
+
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("COOKIE_SECURE", "true")
+	c, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, "production", c.SentryEnvironment)
+	require.Equal(t, 0.1, c.SentryTracesSampleRate)
+
+	t.Setenv("SENTRY_ENVIRONMENT", "staging")
+	t.Setenv("SENTRY_TRACES_SAMPLE_RATE", "0.25")
+	c, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, "staging", c.SentryEnvironment)
+	require.Equal(t, 0.25, c.SentryTracesSampleRate)
+
+	t.Setenv("SENTRY_TRACES_SAMPLE_RATE", "2")
+	_, err = Load()
+	require.ErrorContains(t, err, "SENTRY_TRACES_SAMPLE_RATE")
+}
+
 func TestLoadRejectsMalformedValues(t *testing.T) {
 	base(t)
 	t.Setenv("ACCESS_TOKEN_TTL", "fifteen")

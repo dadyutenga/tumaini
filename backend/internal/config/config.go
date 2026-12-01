@@ -57,6 +57,14 @@ type Config struct {
 	RateLimitScope string
 	// ClamdAddr is the host:port of a ClamAV daemon. When set, every upload must pass it.
 	ClamdAddr string
+	// SentryDSN turns on error reporting to Sentry. Empty sends nothing.
+	SentryDSN string
+	// SentryEnvironment and SentryRelease label what is reported; the environment defaults to AppEnv.
+	SentryEnvironment string
+	SentryRelease     string
+	// SentryTracesSampleRate is the share of requests traced, from 0 to 1: all of them by default,
+	// one in ten in production.
+	SentryTracesSampleRate float64
 }
 
 func Load() (Config, error) {
@@ -100,7 +108,18 @@ func Load() (Config, error) {
 		OutboundLog:        boolenv("OUTBOUND_LOG", false),
 		RateLimitScope:     os.Getenv("RATE_LIMIT_SCOPE"),
 		ClamdAddr:          os.Getenv("CLAMD_ADDR"),
+		SentryDSN:          os.Getenv("SENTRY_DSN"),
+		SentryEnvironment:  os.Getenv("SENTRY_ENVIRONMENT"),
+		SentryRelease:      os.Getenv("SENTRY_RELEASE"),
 	}
+	if c.SentryEnvironment == "" {
+		c.SentryEnvironment = c.AppEnv
+	}
+	traceRate := 1.0
+	if c.AppEnv == "production" {
+		traceRate = 0.1
+	}
+	c.SentryTracesSampleRate = floatenv("SENTRY_TRACES_SAMPLE_RATE", traceRate)
 	if len(bad) > 0 {
 		return c, fmt.Errorf("invalid configuration: %s", strings.Join(bad, "; "))
 	}
@@ -249,6 +268,19 @@ func intenv(k string, def int) int {
 		return def
 	}
 	return n
+}
+
+func floatenv(k string, def float64) float64 {
+	v := os.Getenv(k)
+	if v == "" {
+		return def
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || f < 0 || f > 1 {
+		bad = append(bad, k+" is not a number from 0 to 1")
+		return def
+	}
+	return f
 }
 
 func splitCSV(s string) []string {

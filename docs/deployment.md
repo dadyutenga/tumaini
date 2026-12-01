@@ -98,6 +98,18 @@ After a change to `deploy/server-setup.sh` or the nginx vhost (new cron jobs, th
 Set `CLAMD_ADDR=clamav:3310` in `.env` and deploy. ClamAV needs about 3 GB of free memory. While it starts, or if it
 stops, uploads are refused rather than stored unchecked.
 
+## Error reporting (Sentry)
+
+The API reports to the `tumaini-server` project and the web app to `tumaini-frontend`, in the Sentry organization
+`big-lite-code`. Both send panics and unexpected errors, a tenth of requests and page loads as traces, and the API's
+warnings and errors as logs. Each release is tagged with the image tag (`sha-…`). Request bodies, cookies, user details
+and the token in an approval link are never sent.
+
+- The API's DSN is the default in `docker-compose.prod.yml`. Set `SENTRY_DSN=` (empty) in `.env` to send nothing.
+- The web app's DSN is built into the bundle (`frontend/Dockerfile`, build argument `SENTRY_DSN`).
+- The browser sends to `https://o4512056040947712.ingest.us.sentry.io`, which the CSP in `deploy/nginx/bms.conf`
+  allows. Like every change to that file, it applies once `scripts/provision-server.sh` is re-run.
+
 ## First-run setup
 
 After the first deployment of a new server, open the site and complete `/setup`. It creates the

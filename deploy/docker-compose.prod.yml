@@ -97,6 +97,12 @@ services:
       SMS_SENDER_ID: ${SMS_SENDER_ID:-}
       # Set to clamav:3310 to scan every upload; deploy.sh then starts the clamav service.
       CLAMD_ADDR: ${CLAMD_ADDR:-}
+      # Errors, traces and warnings go to the tumaini-server Sentry project. A DSN only allows sending
+      # events there. Set SENTRY_DSN= (empty) in .env to send nothing.
+      SENTRY_DSN: ${SENTRY_DSN-https://90f5395d65fe5ce262f840ec49665198@o4512056040947712.ingest.us.sentry.io/4512525715767296}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
+      SENTRY_RELEASE: ${TAG}
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-}
     ports:
       - "127.0.0.1:${API_PORT:-18500}:8080"
     volumes:

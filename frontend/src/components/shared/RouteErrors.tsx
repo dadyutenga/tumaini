@@ -1,4 +1,6 @@
-import { Link } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useRouteError } from "react-router-dom";
+import * as Sentry from "@sentry/react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/features/i18n/i18n";
 
@@ -21,6 +23,11 @@ export function NotFound() {
 /** React Router renders this when a route loader or render throws. */
 export function ErrorBoundary() {
   const { t } = useI18n();
+  const error = useRouteError();
+  // React Router keeps the error to itself in production builds, so report it from here.
+  useEffect(() => {
+    Sentry.captureException(error);
+  }, [error]);
   return (
     <main className="grid min-h-screen place-items-center bg-[var(--od-page)] p-6 text-[var(--od-ink)]">
       <div className="od-card max-w-md items-center text-center">
