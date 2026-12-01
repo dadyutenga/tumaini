@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { createBrowserRouter } from "react-router-dom";
+import * as Sentry from "@sentry/react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { ProtectedRoute } from "@/features/auth/auth";
 import { routes } from "./routes";
@@ -11,7 +12,8 @@ import Status from "@/pages/Status";
 import { PageLoader } from "@/components/shared/Display";
 import { ErrorBoundary, NotFound } from "@/components/shared/RouteErrors";
 
-export const router = createBrowserRouter([
+// Wrapped so Sentry names page loads and navigations by route (/customers/:id) rather than by URL.
+export const router = Sentry.wrapCreateBrowserRouter(createBrowserRouter)([
   {
     path: "/",
     element: (

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -235,7 +236,7 @@ func (c *Client) one(ctx context.Context) (bool, error) {
 		runErr = errUnknown(kind)
 	} else {
 		runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		runErr = safeRun(runCtx, h, payload)
+		runErr = safeRun(runCtx, kind, h, payload)
 		cancel()
 	}
 	status := "done"
@@ -248,19 +249,35 @@ func (c *Client) one(ctx context.Context) (bool, error) {
 			status = "queued"
 		}
 		slog.Error("job failed", "kind", kind, "err", runErr)
+		if _, ok := runErr.(panicked); !ok {
+			reporter(kind).CaptureException(runErr)
+		}
 	}
 	_, err = c.pool.Exec(ctx, `UPDATE app.job_queue SET status = $2, last_error = left(NULLIF($3,''), 2000), run_at = now() + interval '30 seconds', updated_at = now() WHERE id = $1`, id, status, msg)
 	return true, err
 }
 
-// safeRun turns a handler panic into an error so one bad job cannot stop the worker.
-func safeRun(ctx context.Context, h Handler, payload json.RawMessage) (err error) {
+// safeRun turns a handler panic into an error so one bad job cannot stop the worker. The panic is
+// reported here, where its stack is still known.
+func safeRun(ctx context.Context, kind string, h Handler, payload json.RawMessage) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("job panicked: %v", r)
+			reporter(kind).RecoverWithContext(ctx, r)
+			err = panicked{r}
 		}
 	}()
 	return h(ctx, payload)
+}
+
+type panicked struct{ value any }
+
+func (p panicked) Error() string { return fmt.Sprintf("job panicked: %v", p.value) }
+
+// reporter sends a failed job to Sentry, tagged with its kind. It sends nothing when reporting is off.
+func reporter(kind string) *sentry.Hub {
+	hub := sentry.CurrentHub().Clone()
+	hub.Scope().SetTag("job_kind", kind)
+	return hub
 }
 
 type unknownJob string

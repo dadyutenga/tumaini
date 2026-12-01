@@ -55,6 +55,9 @@ jobs:
           context: ${{ matrix.context }}
           load: true
           provenance: false # the local image store cannot hold attestations
+          # The web bundle reports to Sentry under this release; the API gets it from TAG at run time.
+          build-args: |
+            SENTRY_RELEASE=${{ steps.meta.outputs.tag }}
           tags: |
             ${{ steps.meta.outputs.prefix }}/${{ matrix.name }}:${{ steps.meta.outputs.tag }}
             ${{ steps.meta.outputs.prefix }}/${{ matrix.name }}:latest

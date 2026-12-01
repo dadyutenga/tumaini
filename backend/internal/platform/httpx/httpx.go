@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	sentryfiber "github.com/getsentry/sentry-go/fiberv3"
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -57,6 +58,9 @@ const publicPrefix = "/api/v1/public/"
 // credential for that link, so it is replaced.
 func LogPath(c fiber.Ctx) string { return redactPath(c.Path()) }
 
+// RedactPath replaces the token in a public link's path, for paths that are not the current request's.
+func RedactPath(path string) string { return redactPath(path) }
+
 func redactPath(path string) string {
 	if len(path) <= len(publicPrefix) || !strings.EqualFold(path[:len(publicPrefix)], publicPrefix) {
 		return path
@@ -80,12 +84,32 @@ func ErrorHandler(c fiber.Ctx, err error) error {
 	if errors.As(err, &fe) {
 		if fe.Code >= fiber.StatusInternalServerError {
 			slog.Error("fiber_internal", "err", err, "status", fe.Code, "path", LogPath(c), "request_id", c.GetRespHeader("X-Request-Id"))
+			report(c, err)
 			return c.Status(fe.Code).JSON(fiber.Map{"error": Error{Code: "internal_error", Message: "Something went wrong. Quote the request id if you contact support."}})
 		}
 		return c.Status(fe.Code).JSON(fiber.Map{"error": Error{Code: "http_error", Message: fe.Message}})
 	}
 	slog.Error("unhandled", "err", err, "path", LogPath(c), "request_id", c.GetRespHeader("X-Request-Id"))
+	report(c, err)
 	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": Error{Code: "internal_error", Message: "Something went wrong. Quote the request id if you contact support."}})
+}
+
+// reportedKey marks a request whose failure Sentry already has.
+const reportedKey = "sentry_reported"
+
+// MarkReported records that this request's failure was already sent to Sentry, so the error
+// handler does not send it again.
+func MarkReported(c fiber.Ctx) { c.Locals(reportedKey, true) }
+
+// report sends an unexpected error to Sentry when reporting is on, once per request.
+func report(c fiber.Ctx, err error) {
+	if c.Locals(reportedKey) != nil {
+		return
+	}
+	if hub := sentryfiber.GetHubFromContext(c); hub != nil {
+		hub.CaptureException(err)
+		MarkReported(c)
+	}
 }
 
 func Data(v any) fiber.Map { return fiber.Map{"data": normalize(v)} }

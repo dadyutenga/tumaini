@@ -11,15 +11,23 @@ import (
 	"bms/internal/app"
 	"bms/internal/config"
 	"bms/internal/platform/clock"
+	"bms/internal/platform/monitoring"
 )
 
 func main() {
 	cfg := config.MustLoad()
+	flush, err := monitoring.Init(cfg)
+	if err != nil {
+		slog.Error("sentry", "err", err)
+		os.Exit(1)
+	}
+	defer flush()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	application, err := app.New(ctx, cfg, clock.System{})
 	if err != nil {
 		slog.Error("start", "err", err)
+		flush()
 		os.Exit(1)
 	}
 	defer application.Close()
@@ -27,6 +35,7 @@ func main() {
 	go func() {
 		if err := application.Fiber.Listen(cfg.HTTPAddr); err != nil {
 			slog.Error("listen", "err", err)
+			flush()
 			os.Exit(1)
 		}
 	}()
