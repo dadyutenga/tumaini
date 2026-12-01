@@ -2,7 +2,9 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,7 +33,8 @@ func RequestLogger() fiber.Handler {
 	return func(c fiber.Ctx) error {
 		start := time.Now()
 		// Write the error response here so the status logged is the one the client receives.
-		if err := c.Next(); err != nil {
+		err := c.Next()
+		if err != nil {
 			if herr := c.App().ErrorHandler(c, err); herr != nil {
 				_ = c.SendStatus(fiber.StatusInternalServerError)
 			}
@@ -41,16 +44,59 @@ func RequestLogger() fiber.Handler {
 		if p != nil {
 			uid = p.UserID.String()
 		}
-		slog.Info("request",
+		status := c.Response().StatusCode()
+		attrs := []any{
 			"request_id", requestid.FromContext(c),
 			"method", c.Method(),
 			"path", httpx.LogPath(c),
-			"status", c.Response().StatusCode(),
+			"status", status,
 			"duration_ms", time.Since(start).Milliseconds(),
 			"user_id", uid,
-		)
+		}
+		level := slog.LevelInfo
+		if worthAWarning(status) {
+			// Warnings also go to Sentry Logs, so a refused request can be traced to its cause.
+			level = slog.LevelWarn
+			attrs = append(attrs, failureAttrs(err)...)
+		}
+		slog.Log(c.Context(), level, "request", attrs...)
 		return nil
 	}
+}
+
+// worthAWarning is true for a failed request that may point to a bug: a signed-out visitor (401)
+// or a missing record (404) is routine and stays at info.
+func worthAWarning(status int) bool {
+	return status >= fiber.StatusBadRequest && status != fiber.StatusUnauthorized && status != fiber.StatusNotFound
+}
+
+// failureAttrs describes why a request failed as the client was told: the error code and message
+// (fixed text written in the handlers) and the names of invalid fields, never their values.
+func failureAttrs(err error) []any {
+	if err == nil {
+		return nil
+	}
+	var e *httpx.Error
+	if !errors.As(err, &e) {
+		e = httpx.FromDB(err)
+	}
+	if e == nil {
+		var fe *fiber.Error
+		if errors.As(err, &fe) {
+			return []any{"code", "http_error", "message", fe.Message}
+		}
+		return nil
+	}
+	attrs := []any{"code", e.Code, "message", e.Message}
+	if len(e.Fields) > 0 {
+		fields := make([]string, 0, len(e.Fields))
+		for name, rule := range e.Fields {
+			fields = append(fields, name+"="+rule)
+		}
+		sort.Strings(fields)
+		attrs = append(attrs, "fields", strings.Join(fields, ","))
+	}
+	return attrs
 }
 
 func SecurityHeaders() fiber.Handler {

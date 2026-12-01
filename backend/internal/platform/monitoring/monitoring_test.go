@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"log/slog"
 	"testing"
 
 	"github.com/getsentry/sentry-go"
@@ -34,4 +35,9 @@ func TestInitWithoutDSNSendsNothing(t *testing.T) {
 	flush()
 	require.False(t, Enabled())
 	require.Nil(t, LogHandler())
+}
+
+func TestLogsLeaveOutTheUser(t *testing.T) {
+	require.Equal(t, slog.Attr{}, withoutUser(nil, slog.String("user_id", "0b6c1d7e-0000-0000-0000-000000000000")))
+	require.Equal(t, slog.Int("status", 400), withoutUser(nil, slog.Int("status", 400)))
 }

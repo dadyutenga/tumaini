@@ -105,6 +105,8 @@ The API reports to the `tumaini-server` project and the web app to `tumaini-fron
 warnings and errors as logs. Each release is tagged with the image tag (`sha-…`). Request bodies, cookies, user details
 and the token in an approval link are never sent.
 
+- A refused request (4xx other than 401 and 404) is not an issue: it is a warning in Sentry Logs (Explore > Logs,
+  `message:request`) with its status, path, error code and message, and the request id the client was shown.
 - The API's DSN is the default in `docker-compose.prod.yml`. Set `SENTRY_DSN=` (empty) in `.env` to send nothing.
 - The web app's DSN is built into the bundle (`frontend/Dockerfile`, build argument `SENTRY_DSN`).
 - The browser sends to `https://o4512056040947712.ingest.us.sentry.io`, which the CSP in `deploy/nginx/bms.conf`
