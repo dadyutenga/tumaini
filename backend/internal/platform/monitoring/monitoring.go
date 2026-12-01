@@ -111,10 +111,22 @@ func Middleware() fiber.Handler {
 }
 
 // LogHandler sends warnings and errors to Sentry Logs, or is nil when reporting is off. Info logs
-// (one per request) stay in the API log only.
+// (one per successful request) stay in the API log only.
 func LogHandler() slog.Handler {
 	if !Enabled() {
 		return nil
 	}
-	return sentryslog.Option{LogLevel: []slog.Level{slog.LevelWarn, slog.LevelError}}.NewSentryHandler(context.Background())
+	return sentryslog.Option{
+		LogLevel:    []slog.Level{slog.LevelWarn, slog.LevelError},
+		ReplaceAttr: withoutUser,
+	}.NewSentryHandler(context.Background())
+}
+
+// withoutUser keeps the user id out of Sentry, which gets no user details (see dataCollection).
+// The API's own log keeps it; the request id connects the two.
+func withoutUser(_ []string, a slog.Attr) slog.Attr {
+	if a.Key == "user_id" {
+		return slog.Attr{}
+	}
+	return a
 }
