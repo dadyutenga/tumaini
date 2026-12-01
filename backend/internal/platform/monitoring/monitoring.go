@@ -47,8 +47,9 @@ func Init(cfg config.Config) (flush func(), err error) {
 	return func() { sentry.Flush(2 * time.Second) }, nil
 }
 
-// Enabled reports whether Init turned reporting on.
-func Enabled() bool { return sentry.CurrentHub().Client() != nil }
+// Enabled reports whether Init turned reporting on. Without it the hub holds the SDK's shared
+// client that discards everything, never nil.
+func Enabled() bool { return sentry.CurrentHub().Client().IsEnabled() }
 
 // dataCollection keeps what identifies a request and drops what belongs to the person making it.
 // Request bodies carry passwords, MFA codes and national ID numbers; cookies carry the refresh
